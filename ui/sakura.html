@@ -32,7 +32,7 @@
     --glass-rim-bot: rgba(245, 201, 139, 0.18);
     --glass-inset-hi: rgba(255, 248, 251, 0.28);
     --glass-inset-lo: rgba(0, 0, 0, 0.26);
-    --glass-spot: rgba(255, 208, 224, 0.12);
+    --glass-spot: rgba(255, 214, 228, 0.065);
     --aurora-1: rgba(244, 114, 149, 0.30);
     --aurora-2: rgba(245, 201, 139, 0.20);
     --aurora-3: rgba(140, 96, 210, 0.28);
@@ -70,7 +70,7 @@
     --glass-rim-bot: rgba(214, 130, 158, 0.22);
     --glass-inset-hi: rgba(255, 255, 255, 0.92);
     --glass-inset-lo: rgba(145, 76, 104, 0.09);
-    --glass-spot: rgba(255, 255, 255, 0.42);
+    --glass-spot: rgba(255, 255, 255, 0.24);
     --aurora-1: rgba(255, 152, 186, 0.56);
     --aurora-2: rgba(248, 200, 138, 0.44);
     --aurora-3: rgba(212, 166, 228, 0.44);
@@ -174,77 +174,52 @@
     padding: 18px;
   }
 
-  /* ── TRUE LIQUID GLASS SHELL ──────────────────────────────── */
+  /* ── CLEAN LIQUID GLASS SHELL (matching radius, zero edge artifacts) ── */
   .glass {
     position: relative;
     background: var(--panel);
-    backdrop-filter: blur(28px) saturate(195%) brightness(1.04);
-    -webkit-backdrop-filter: blur(28px) saturate(195%) brightness(1.04);
-    border: 0;
-    border-radius: 28px;
+    backdrop-filter: blur(26px) saturate(185%) brightness(1.03);
+    -webkit-backdrop-filter: blur(26px) saturate(185%) brightness(1.03);
+    border: 1px solid var(--border);
+    border-radius: 26px;
     box-shadow:
       var(--shadow),
-      inset 0 1px 0.5px 0 var(--glass-inset-hi),
-      inset 1px 0 0.5px 0 rgba(255, 255, 255, 0.08),
-      inset 0 -1px 1.5px 0 var(--glass-inset-lo),
-      inset 0 0 26px 0 rgba(255, 232, 240, 0.04);
+      inset 0 1px 0 0 var(--glass-inset-hi),
+      inset 0 -1px 0 0 var(--glass-inset-lo);
     overflow: hidden;
-    transition: box-shadow 0.35s var(--spring), background 0.45s var(--spring);
+    transition: box-shadow 0.3s var(--spring), background 0.4s var(--spring), border-color 0.3s ease;
     --mx: 50%;
     --my: 0%;
   }
-  /* Directional specular bullnose rim using masked gradient border */
+  /* Subtle top-edge specular sheen (stays strictly inside the exact rounded curve) */
   .glass::before {
     content: "";
     position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(
-      142deg,
-      var(--glass-rim-top) 0%,
-      var(--glass-rim-side) 32%,
-      transparent 56%,
-      var(--glass-rim-bot) 100%
-    );
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    mask-composite: exclude;
+    top: 0; left: 24px; right: 24px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--glass-rim-top) 35%, var(--glass-rim-top) 65%, transparent);
+    opacity: 0.7;
     pointer-events: none;
     z-index: 3;
   }
-  /* Pointer-tracking liquid specular sheen */
+  /* Refined, compact pointer-tracking sheen (140px radius, whisper-subtle) */
   .glass::after {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: inherit;
     background: radial-gradient(
-      380px circle at var(--mx) var(--my),
+      140px circle at var(--mx) var(--my),
       var(--glass-spot),
-      transparent 62%
+      transparent 70%
     );
     opacity: 0;
-    transition: opacity 0.45s ease;
+    transition: opacity 0.35s ease;
     pointer-events: none;
     z-index: 0;
   }
   .glass:hover::after { opacity: 1; }
   .glass > * { position: relative; z-index: 1; }
-
-  /* Progressive smooth squircle geometry (Chromium/modern engines) */
-  @supports (corner-shape: squircle) {
-    .glass, .card, .orb-card, .welcome, .composer, .bubble,
-    .confirm-card, .tool-item, .exp-row, .telemetry {
-      corner-shape: squircle;
-    }
-    .hanko, .chip-btn, .toggle-btn, .icon-btn, .round-btn,
-    .btn-primary, .btn-danger, .btn-ghost, .tab-btn, .tab-slider,
-    .field input, .field textarea, .field select {
-      corner-shape: squircle;
-    }
-  }
 
   /* Custom smooth scrollbars */
   ::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -263,8 +238,6 @@
     padding: 18px;
     gap: 14px;
     overflow-y: auto;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
   }
 
   .brand {
@@ -311,26 +284,21 @@
 
   .orb-card {
     position: relative;
-    border-radius: 24px;
-    border: 0;
-    background: linear-gradient(160deg, rgba(255, 236, 244, 0.09), rgba(255, 200, 218, 0.03));
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: linear-gradient(160deg, rgba(255, 236, 244, 0.08), rgba(255, 200, 218, 0.025));
     box-shadow:
-      inset 0 1px 0.5px 0 var(--glass-inset-hi),
-      inset 0 -1px 1.5px 0 var(--glass-inset-lo),
-      0 10px 28px rgba(0, 0, 0, 0.14);
-    backdrop-filter: url(#liquid-glass-subtle) blur(14px) saturate(160%);
-    -webkit-backdrop-filter: blur(14px) saturate(160%);
+      inset 0 1px 0 0 var(--glass-inset-hi),
+      inset 0 -1px 0 0 var(--glass-inset-lo),
+      0 8px 24px rgba(0, 0, 0, 0.12);
     padding: 12px;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    transition: transform 0.35s var(--spring);
+    transition: transform 0.3s var(--spring), border-color 0.25s ease;
   }
-  @supports not (backdrop-filter: url(#liquid-glass-subtle)) {
-    .orb-card { backdrop-filter: blur(18px) saturate(160%); }
-  }
-  .orb-card:hover { transform: translateY(-2px); }
+  .orb-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
 
   #orb {
     width: 170px;
@@ -390,31 +358,28 @@
   }
 
   .chip-btn {
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
     color: var(--text);
-    border-radius: 14px;
-    padding: 9px 11px;
+    border-radius: 12px;
+    padding: 0 11px;
+    height: 36px;
     font: inherit;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    text-align: left;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      inset 0 -1px 0 rgba(0, 0, 0, 0.12),
-      0 2px 8px rgba(0, 0, 0, 0.08);
-    transition: transform 0.28s var(--spring-bouncy), box-shadow 0.25s ease, background 0.25s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    transition: transform 0.25s var(--spring-bouncy), box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
     display: flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
   }
   .chip-btn:hover {
-    transform: translateY(-2px) scale(1.015);
-    background: rgba(255, 192, 208, 0.16);
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      0 8px 20px rgba(244, 114, 149, 0.16);
+    transform: translateY(-1.5px);
+    border-color: var(--border-strong);
+    background: rgba(255, 192, 208, 0.15);
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 6px 16px rgba(244, 114, 149, 0.14);
   }
   .chip-btn:active { transform: translateY(0) scale(0.96); }
 
@@ -424,12 +389,11 @@
     gap: 9px;
     padding: 13px;
     border-radius: 18px;
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      inset 0 -1px 0 var(--glass-inset-lo);
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi);
   }
+  .telemetry .meter-row span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   .meter-row {
     display: flex;
@@ -456,30 +420,35 @@
     margin-top: auto;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 7px;
+    gap: 8px;
   }
 
   .toggle-btn {
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
     color: var(--text-dim);
-    border-radius: 13px;
-    padding: 8px 9px;
+    border-radius: 12px;
+    height: 36px;
+    padding: 0 9px;
     font: inherit;
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
-    transition: transform 0.26s var(--spring-bouncy), background 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    transition: transform 0.24s var(--spring-bouncy), background 0.22s ease, color 0.22s ease, border-color 0.22s ease;
   }
-  .toggle-btn:hover { transform: translateY(-1.5px); color: var(--text); }
+  .toggle-btn:hover { transform: translateY(-1px); color: var(--text); border-color: var(--border-strong); }
   .toggle-btn:active { transform: scale(0.95); }
   .toggle-btn.active {
     color: var(--text);
-    background: rgba(255, 188, 204, 0.20);
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      0 6px 16px rgba(244, 114, 149, 0.16);
+    border-color: var(--border-strong);
+    background: rgba(255, 188, 204, 0.18);
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi);
   }
 
   /* ── CENTER CHAT ────────────────────────────────────────────── */
@@ -532,32 +501,41 @@
   }
 
   .icon-btn {
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
     color: var(--text);
-    border-radius: 12px;
-    padding: 6px 12px;
+    border-radius: 999px;
+    height: 30px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     font: inherit;
-    font-size: 12px;
+    font-size: 11.5px;
+    font-weight: 500;
     cursor: pointer;
-    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 2px 10px rgba(0, 0, 0, 0.08);
-    transition: transform 0.26s var(--spring-bouncy), background 0.25s ease, box-shadow 0.25s ease;
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi);
+    transition: transform 0.24s var(--spring-bouncy), background 0.22s ease, border-color 0.22s ease;
   }
   .icon-btn:hover {
     transform: translateY(-1px);
-    background: rgba(255, 192, 208, 0.16);
-    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 6px 16px var(--sakura-glow);
+    border-color: var(--border-strong);
+    background: rgba(255, 192, 208, 0.15);
   }
   .icon-btn:active { transform: scale(0.95); }
 
   .conn-badge {
-    font-size: 11px;
-    padding: 5px 11px;
+    height: 30px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 500;
     border-radius: 999px;
-    border: 0;
+    border: 1px solid var(--border);
     color: var(--mint);
-    background: rgba(137, 223, 190, 0.12);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    background: rgba(137, 223, 190, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
   .conn-badge.offline {
     color: #ff8090;
@@ -578,17 +556,18 @@
 
   .welcome {
     margin: auto;
-    max-width: 530px;
+    max-width: 500px;
+    width: 100%;
     text-align: center;
-    padding: 32px 26px;
-    border-radius: 28px;
-    border: 0;
-    background: linear-gradient(155deg, rgba(255, 232, 242, 0.09), rgba(255, 210, 224, 0.03));
+    padding: 32px 28px;
+    border-radius: 24px;
+    border: 1px solid var(--border);
+    background: linear-gradient(155deg, rgba(255, 232, 242, 0.08), rgba(255, 210, 224, 0.025));
     box-shadow:
-      inset 0 1px 0.5px var(--glass-inset-hi),
-      inset 0 -1px 1.5px var(--glass-inset-lo),
-      0 14px 36px rgba(0, 0, 0, 0.16);
-    animation: glassPop 0.55s var(--spring);
+      inset 0 1px 0 var(--glass-inset-hi),
+      inset 0 -1px 0 var(--glass-inset-lo),
+      0 12px 32px rgba(0, 0, 0, 0.14);
+    animation: glassPop 0.5s var(--spring);
   }
   @keyframes glassPop {
     from { opacity: 0; transform: translateY(14px) scale(0.96); }
@@ -619,34 +598,38 @@
     line-height: 1.55;
   }
   .prompt-pills {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    max-width: 390px;
+    margin: 0 auto;
   }
   .prompt-pill {
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-strong);
     color: var(--text);
     border-radius: 999px;
-    padding: 8px 15px;
+    height: 36px;
+    padding: 0 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
     font: inherit;
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      0 4px 14px rgba(0, 0, 0, 0.12);
-    transition: transform 0.28s var(--spring-bouncy), box-shadow 0.25s ease, background 0.25s ease;
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 4px 12px rgba(0, 0, 0, 0.10);
+    transition: transform 0.25s var(--spring-bouncy), box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
   }
   .prompt-pill:hover {
-    transform: translateY(-2px) scale(1.03);
-    background: rgba(255, 188, 204, 0.20);
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      0 8px 22px var(--sakura-glow);
+    transform: translateY(-1.5px);
+    border-color: var(--border-strong);
+    background: rgba(255, 188, 204, 0.18);
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 8px 20px var(--sakura-glow);
   }
-  .prompt-pill:active { transform: scale(0.95); }
+  .prompt-pill:active { transform: scale(0.96); }
 
   .msg-row {
     display: flex;
@@ -795,36 +778,38 @@
   }
   .live-bar.show { display: flex; }
 
-  /* Floating Liquid Glass Composer Capsule */
+  /* Floating Liquid Glass Composer Capsule (aligned to sidebar bottom edge) */
   .composer-wrap {
-    padding: 12px 18px 18px;
+    padding: 0 18px 18px;
     border-top: 0;
   }
   .composer {
     display: flex;
-    align-items: flex-end;
-    gap: 9px;
-    padding: 9px 10px 9px 16px;
-    border-radius: 24px;
-    border: 0;
+    align-items: center;
+    gap: 8px;
+    min-height: 54px;
+    padding: 7px 8px 7px 18px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
     background: var(--panel-strong);
-    backdrop-filter: url(#liquid-glass-subtle) blur(22px) saturate(185%);
+    backdrop-filter: blur(22px) saturate(185%);
     -webkit-backdrop-filter: blur(22px) saturate(185%);
     box-shadow:
-      inset 0 1px 0.5px var(--glass-inset-hi),
-      inset 0 -1px 1.5px var(--glass-inset-lo),
-      0 12px 32px rgba(0, 0, 0, 0.22);
-    transition: box-shadow 0.3s var(--spring), transform 0.3s var(--spring);
+      inset 0 1px 0 var(--glass-inset-hi),
+      inset 0 -1px 0 var(--glass-inset-lo),
+      0 10px 28px rgba(0, 0, 0, 0.18);
+    transition: box-shadow 0.28s var(--spring), border-color 0.25s ease, border-radius 0.2s ease;
   }
-  @supports not (backdrop-filter: url(#liquid-glass-subtle)) {
-    .composer { backdrop-filter: blur(24px) saturate(185%); }
+  .composer.multiline {
+    align-items: flex-end;
+    border-radius: 22px;
   }
   .composer:focus-within {
-    transform: translateY(-1px);
+    border-color: var(--sakura);
     box-shadow:
-      inset 0 1px 0.5px var(--glass-inset-hi),
+      inset 0 1px 0 var(--glass-inset-hi),
       0 0 0 2px var(--sakura-glow),
-      0 16px 38px rgba(244, 114, 149, 0.18);
+      0 14px 34px rgba(244, 114, 149, 0.16);
   }
   .composer textarea {
     flex: 1;
@@ -832,40 +817,46 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 14px;
+    font-size: 13.5px;
     resize: none;
     max-height: 110px;
-    min-height: 24px;
-    line-height: 1.45;
+    height: 22px;
+    line-height: 22px;
+    margin: 0;
+    padding: 0;
+    display: block;
     outline: none;
-    padding: 5px 0;
   }
-  .composer textarea::placeholder { color: var(--text-mute); }
+  .composer.multiline textarea { padding: 7px 0; }
+  .composer textarea::placeholder { color: var(--text-mute); line-height: 22px; }
 
   .round-btn {
     position: relative;
     overflow: hidden;
-    width: 39px;
-    height: 39px;
-    border-radius: 14px;
-    border: 0;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
     color: var(--text);
     cursor: pointer;
     display: grid;
     place-items: center;
-    font-size: 16px;
+    font-size: 15px;
+    line-height: 1;
     flex-shrink: 0;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-    transition: transform 0.28s var(--spring-bouncy), box-shadow 0.25s ease, background 0.25s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    transition: transform 0.25s var(--spring-bouncy), box-shadow 0.22s ease, background 0.22s ease, border-color 0.22s ease;
   }
-  .round-btn:hover { transform: translateY(-1.5px) scale(1.04); background: rgba(255, 192, 208, 0.16); }
+  .round-btn:hover { transform: scale(1.06); background: rgba(255, 192, 208, 0.16); border-color: var(--border-strong); }
   .round-btn:active { transform: scale(0.92); }
   .round-btn.mic-on {
+    border-color: #7dd8f7;
     background: rgba(125, 216, 247, 0.28);
     box-shadow: 0 0 18px rgba(125, 216, 247, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
   .round-btn.send {
+    border: 0;
     background: linear-gradient(135deg, var(--sakura-deep), var(--sakura));
     color: #1f0e16;
     font-weight: 700;
@@ -885,26 +876,26 @@
     position: relative;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 2px;
-    margin: 12px 12px 0;
+    gap: 4px;
+    margin: 14px 14px 0;
     padding: 4px;
-    border-radius: 16px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
-    box-shadow: inset 0 1px 2px var(--glass-inset-lo), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-    border-bottom: 0;
+    box-shadow: inset 0 1px 2px var(--glass-inset-lo);
   }
   .tab-slider {
     position: absolute;
     top: 4px;
     bottom: 4px;
     left: 4px;
-    width: calc((100% - 8px) / 4);
-    border-radius: 12px;
-    background: linear-gradient(150deg, rgba(255, 216, 228, 0.24), rgba(244, 114, 149, 0.16));
+    width: 70px;
+    border-radius: 10px;
+    background: linear-gradient(150deg, rgba(255, 216, 228, 0.26), rgba(244, 114, 149, 0.16));
     box-shadow:
-      inset 0 1px 0.5px var(--glass-inset-hi),
-      0 4px 12px rgba(0, 0, 0, 0.16);
-    transition: transform 0.42s var(--spring-bouncy);
+      inset 0 1px 0 var(--glass-inset-hi),
+      0 3px 10px rgba(0, 0, 0, 0.14);
+    transition: transform 0.38s var(--spring-bouncy), width 0.3s var(--spring);
     pointer-events: none;
     z-index: 0;
   }
@@ -928,18 +919,19 @@
   [data-theme="hanami"] .code-box { background: rgba(92, 61, 78, 0.08); color: #7a4c18; }
   .field select {
     width: 100%;
-    border: 0;
+    height: 36px;
+    border: 1px solid var(--border);
     background: var(--panel-strong);
     color: var(--text);
-    border-radius: 13px;
-    padding: 8px 11px;
+    border-radius: 11px;
+    padding: 0 11px;
     font: inherit;
     font-size: 12px;
     outline: none;
-    box-shadow: inset 0 1px 2px var(--glass-inset-lo), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-    transition: box-shadow 0.25s ease;
+    box-shadow: inset 0 1px 2px var(--glass-inset-lo);
+    transition: box-shadow 0.22s ease, border-color 0.22s ease;
   }
-  .field select:focus { box-shadow: inset 0 1px 2px var(--glass-inset-lo), 0 0 0 2px var(--sakura-glow); }
+  .field select:focus { border-color: var(--sakura); box-shadow: inset 0 1px 2px var(--glass-inset-lo), 0 0 0 2px var(--sakura-glow); }
   .range-row {
     display: flex;
     justify-content: space-between;
@@ -985,17 +977,14 @@
   }
 
   .card {
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-soft);
     border-radius: 18px;
-    padding: 12px 13px;
-    box-shadow:
-      inset 0 1px 0 var(--glass-inset-hi),
-      inset 0 -1px 1px var(--glass-inset-lo),
-      0 4px 16px rgba(0, 0, 0, 0.08);
-    transition: transform 0.28s var(--spring), background 0.25s ease;
+    padding: 13px 14px;
+    box-shadow: inset 0 1px 0 var(--glass-inset-hi), 0 4px 14px rgba(0, 0, 0, 0.06);
+    transition: border-color 0.25s ease, background 0.25s ease;
   }
-  .card:hover { background: rgba(255, 206, 222, 0.085); }
+  .card:hover { background: rgba(255, 206, 222, 0.08); border-color: var(--border-strong); }
   .card h4 {
     margin: 0 0 6px;
     font-size: 12px;
@@ -1071,18 +1060,21 @@
   }
   .field input, .field textarea {
     width: 100%;
-    border: 0;
+    border: 1px solid var(--border);
     background: var(--panel-strong);
     color: var(--text);
-    border-radius: 13px;
-    padding: 8px 11px;
+    border-radius: 11px;
+    padding: 0 11px;
     font: inherit;
     font-size: 12px;
     outline: none;
-    box-shadow: inset 0 1px 2px var(--glass-inset-lo), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
-    transition: box-shadow 0.25s ease;
+    box-shadow: inset 0 1px 2px var(--glass-inset-lo);
+    transition: box-shadow 0.22s ease, border-color 0.22s ease;
   }
+  .field input { height: 36px; }
+  .field textarea { padding: 8px 11px; }
   .field input:focus, .field textarea:focus {
+    border-color: var(--sakura);
     box-shadow: inset 0 1px 2px var(--glass-inset-lo), 0 0 0 2px var(--sakura-glow);
   }
 
@@ -1138,16 +1130,6 @@
 </style>
 </head>
 <body>
-<!-- Inline SVG optical liquid-glass refraction filter (sRGB prevents color shift) -->
-<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
-  <defs>
-    <filter id="liquid-glass-subtle" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise"/>
-      <feGaussianBlur in="noise" stdDeviation="2.5" result="smoothNoise"/>
-      <feDisplacementMap in="SourceGraphic" in2="smoothNoise" scale="4" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-  </defs>
-</svg>
 <div class="aurora" aria-hidden="true">
   <div class="aurora-orb a1"></div>
   <div class="aurora-orb a2"></div>
@@ -1808,7 +1790,8 @@ ollama pull huihui_ai/qwen3-abliterated:30b-a3b-instruct-2507-q3_K_M</div>
     const text = (rawText ?? inputEl.value).trim();
     if (!text) return;
     inputEl.value = '';
-    inputEl.style.height = 'auto';
+    inputEl.style.height = '22px';
+    inputEl.closest('.composer').classList.remove('multiline');
     activeTrace = [];
     appendMessage('user', text);
     setState('thinking', 'Thinking...');
@@ -1865,8 +1848,16 @@ ollama pull huihui_ai/qwen3-abliterated:30b-a3b-instruct-2507-q3_K_M</div>
     }
   });
   inputEl.addEventListener('input', () => {
-    inputEl.style.height = 'auto';
-    inputEl.style.height = Math.min(110, inputEl.scrollHeight) + 'px';
+    const composer = inputEl.closest('.composer');
+    inputEl.style.height = '22px';
+    const nextH = Math.min(110, inputEl.scrollHeight);
+    if (nextH > 26) {
+      composer.classList.add('multiline');
+      inputEl.style.height = nextH + 'px';
+    } else {
+      composer.classList.remove('multiline');
+      inputEl.style.height = '22px';
+    }
   });
 
   document.querySelectorAll('[data-prompt]').forEach(btn => {
@@ -1899,13 +1890,20 @@ ollama pull huihui_ai/qwen3-abliterated:30b-a3b-instruct-2507-q3_K_M</div>
   micBtn.addEventListener('click', toggleMic);
   oCanvas.addEventListener('click', toggleMic);
 
-  // ── Right Panel Tabs (with gliding liquid pill) & Tools Catalog ───────
+  // ── Right Panel Tabs (pixel-measured gliding liquid pill) ──────────────
   const tabBtns = [...document.querySelectorAll('.tab-btn')];
   const tabSlider = document.getElementById('tabSlider');
-  tabBtns.forEach((btn, idx) => {
+  function moveTabSlider(btn) {
+    if (!tabSlider || !btn) return;
+    tabSlider.style.width = `${btn.offsetWidth}px`;
+    tabSlider.style.transform = `translateX(${btn.offsetLeft - 4}px)`;
+  }
+  requestAnimationFrame(() => moveTabSlider(document.querySelector('.tab-btn.active')));
+  addEventListener('resize', () => moveTabSlider(document.querySelector('.tab-btn.active')));
+  tabBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       tabBtns.forEach(b => b.classList.toggle('active', b === btn));
-      if (tabSlider) tabSlider.style.transform = `translateX(calc(${idx * 100}% + ${idx * 2}px))`;
+      moveTabSlider(btn);
       document.querySelectorAll('.tab-body').forEach(p => p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab));
       if (btn.dataset.tab === 'tools') loadTools();
       if (btn.dataset.tab === 'brain') loadBrain();
