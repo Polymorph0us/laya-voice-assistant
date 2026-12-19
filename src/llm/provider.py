@@ -199,7 +199,13 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
 
 class System2:
     """
-    LLM brain for Laya. Tries Ollama (local) first, Gemini (cloud) second.
+    Multi-backend LLM brain for Laya.
+
+    Supports:
+      - llama.cpp server (OpenAI-compatible `/v1/chat/completions`) — ideal for
+        MoE expert-offloaded models (e.g. Qwen3-30B-A3B via `--n-cpu-moe 34`).
+      - Ollama (local `/api/chat`) — ideal for fast 4B/9B tool-calling loops.
+      - Gemini (optional cloud fallback).
     """
 
     def __init__(
@@ -207,36 +213,36 @@ class System2:
         api_key: str = "",
         ollama_url: str = "http://localhost:11434",
         ollama_model: str = "qwen3:4b",
+        llamacpp_url: str = "http://127.0.0.1:8080",
+        llamacpp_model: str = "",
+        provider: str = "auto",
+        temperature: float = 0.7,
+        top_p: float = 0.95,
+        keep_alive: str = "2m",
+        max_tool_steps: int = 6,
     ):
+        self.provider = (provider or "auto").lower().strip()
         self.ollama_url = ollama_url.rstrip("/")
         self.ollama_model = ollama_model
+        self.llamacpp_url = llamacpp_url.rstrip("/")
+        self.llamacpp_model = llamacpp_model
         self.gemini_api_key = api_key
+        self.temperature = float(temperature)
+        self.top_p = float(top_p)
+        self.keep_alive = keep_alive
+        self.max_tool_steps = max(1, min(10, int(max_tool_steps)))
         self.tool_schemas = _build_tool_schemas()
         self.history: list[dict[str, Any]] = []
 
-        # Check Ollama availability at init
         self._ollama_available = False
+        self._ollama_models: list[str] = []
+        self._llamacpp_available = False
+        self._llamacpp_models: list[str] = []
         self._gemini_available = False
+        self._gemini_client = None
 
-        try:
-            resp = httpx.get(f"{self.ollama_url}/api/tags", timeout=2.0)
-            if resp.status_code == 200:
-                self._ollama_available = True
-                models = [m["name"] for m in resp.json().get("models", [])]
-                if any(ollama_model.split(":")[0] in m for m in models):
-                    logger.info(
-                        f"System 2: Ollama '{ollama_model}' ready at {ollama_url} with {len(self.tool_schemas)} tools."
-                    )
-                else:
-                    logger.warning(
-                        f"Ollama is running but model '{ollama_model}' not found. "
-                        f"Available: {models}. Run: ollama pull {ollama_model}"
-                    )
-                    self._ollama_available = False
-        except Exception:
-            logger.info("Ollama not detected at localhost:11434.")
+        self.probe_backends()
 
-        # Check Gemini as fallback
         if api_key:
             try:
                 from google import genai
@@ -245,42 +251,162 @@ class System2:
                 logger.info("System 2: Gemini cloud fallback available.")
             except Exception as e:
                 logger.warning(f"Gemini fallback unavailable: {e}")
-                self._gemini_client = None
-        else:
-            self._gemini_client = None
 
-        if not self._ollama_available and not self._gemini_available:
-            logger.warning("System 2 is fully disabled. Install Ollama or provide a Gemini API key.")
+        if not self.is_available():
+            logger.warning("System 2 is disabled. Start Ollama, llama-server, or add a Gemini API key.")
+
+    def probe_backends(self) -> dict[str, Any]:
+        """Re-check Ollama and llama.cpp server reachability and installed models."""
+        # 1. Probe Ollama
+        self._ollama_available = False
+        self._ollama_models = []
+        try:
+            resp = httpx.get(f"{self.ollama_url}/api/tags", timeout=2.0)
+            if resp.status_code == 200:
+                self._ollama_models = [m["name"] for m in resp.json().get("models", [])]
+                if self._ollama_models:
+                    # Keep configured model if present, else pick the first available model
+                    if any(self.ollama_model == m or self.ollama_model.split(":")[0] in m for m in self._ollama_models):
+                        self._ollama_available = True
+                    else:
+                        logger.warning(
+                            f"Configured Ollama model '{self.ollama_model}' not found. "
+                            f"Available: {self._ollama_models}."
+                        )
+                    if self._ollama_available:
+                        logger.info(
+                            f"System 2: Ollama '{self.ollama_model}' ready at {self.ollama_url} "
+                            f"({len(self._ollama_models)} model(s), {len(self.tool_schemas)} tools)."
+                        )
+        except Exception:
+            logger.info(f"Ollama not detected at {self.ollama_url}.")
+
+        # 2. Probe llama.cpp server (fast TCP pre-check avoids Windows 2s refused-port stall)
+        self._llamacpp_available = False
+        self._llamacpp_models = []
+        try:
+            import socket
+            from urllib.parse import urlparse
+
+            parsed = urlparse(self.llamacpp_url)
+            host = parsed.hostname or "127.0.0.1"
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+            with socket.create_connection((host, port), timeout=0.35):
+                pass
+
+            resp = httpx.get(f"{self.llamacpp_url}/v1/models", timeout=1.5)
+            if resp.status_code == 200:
+                data = resp.json()
+                self._llamacpp_models = [m.get("id", "local-gguf") for m in data.get("data", [])]
+                self._llamacpp_available = True
+                if not self.llamacpp_model and self._llamacpp_models:
+                    self.llamacpp_model = self._llamacpp_models[0]
+                logger.info(
+                    f"System 2: llama.cpp server ready at {self.llamacpp_url} "
+                    f"(model: {self.llamacpp_model or 'default'})."
+                )
+        except Exception:
+            pass
+
+        return self.get_backends_status()
+
+    def active_backend(self) -> str:
+        """Return which backend will handle the next request."""
+        if self.provider == "llamacpp" and self._llamacpp_available:
+            return "llamacpp"
+        if self.provider == "ollama" and self._ollama_available:
+            return "ollama"
+        if self.provider == "gemini" and self._gemini_available:
+            return "gemini"
+        # Auto mode: prefer llama.cpp MoE server if running, else fast Ollama, else Gemini
+        if self._llamacpp_available:
+            return "llamacpp"
+        if self._ollama_available:
+            return "ollama"
+        if self._gemini_available:
+            return "gemini"
+        return "none"
+
+    def active_model_name(self) -> str:
+        backend = self.active_backend()
+        if backend == "llamacpp":
+            return self.llamacpp_model or "llama.cpp"
+        if backend == "ollama":
+            return self.ollama_model
+        if backend == "gemini":
+            return "gemini-2.0-flash"
+        return "offline"
+
+    def get_backends_status(self) -> dict[str, Any]:
+        return {
+            "provider": self.provider,
+            "active_backend": self.active_backend(),
+            "active_model": self.active_model_name(),
+            "ollama_available": self._ollama_available,
+            "ollama_url": self.ollama_url,
+            "ollama_model": self.ollama_model,
+            "ollama_models": self._ollama_models,
+            "llamacpp_available": self._llamacpp_available,
+            "llamacpp_url": self.llamacpp_url,
+            "llamacpp_model": self.llamacpp_model,
+            "llamacpp_models": self._llamacpp_models,
+            "gemini_available": self._gemini_available,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "keep_alive": self.keep_alive,
+            "max_tool_steps": self.max_tool_steps,
+        }
+
+    def select_backend(
+        self,
+        provider: str | None = None,
+        ollama_model: str | None = None,
+        llamacpp_url: str | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        max_tool_steps: int | None = None,
+    ) -> dict[str, Any]:
+        """Update active LLM backend and sampling settings live at runtime."""
+        if provider and provider.lower() in ("auto", "ollama", "llamacpp", "gemini"):
+            self.provider = provider.lower()
+        if ollama_model and ollama_model.strip():
+            self.ollama_model = ollama_model.strip()
+        if llamacpp_url and llamacpp_url.strip():
+            self.llamacpp_url = llamacpp_url.strip().rstrip("/")
+        if temperature is not None:
+            self.temperature = max(0.0, min(1.5, float(temperature)))
+        if top_p is not None:
+            self.top_p = max(0.1, min(1.0, float(top_p)))
+        if max_tool_steps is not None:
+            self.max_tool_steps = max(1, min(10, int(max_tool_steps)))
+        return self.probe_backends()
 
     def is_available(self) -> bool:
-        return self._ollama_available or self._gemini_available
+        return self._ollama_available or self._llamacpp_available or self._gemini_available
 
     def get_system_prompt(self) -> str:
-        """Construct the base system prompt including persistent user memory, current datetime, and tools guidance."""
+        """Construct a crisp, direct system prompt with persistent memory, current datetime, and tool rules."""
         import datetime
 
         now = datetime.datetime.now()
         current_time_str = now.strftime("%A, %B %d, %Y, %I:%M %p")
 
         base = (
-            "You are Laya, an intelligent AI desktop voice assistant running locally on the user's computer. "
-            f"CURRENT SYSTEM DATE & TIME: {current_time_str}. Use this to resolve relative dates like 'today', 'tomorrow', 'next Friday', or specific dates. "
-            "You have access to system and browser automation tools. If the user asks you to do something actionable "
-            "(open an app, play music, set a timer/reminder, search the web, read webpages, automate browser actions, manage GitHub repos, check time/date, remember/recall facts), use the appropriate tool. "
-            "\n\nTool Selection Rules:"
-            "\n- Event Reminders: If the user asks to set a reminder for an event (e.g. 'the next AtCoder contest on Oct 24', 'F1 race', 'meeting') whose exact time is uncertain or unstated, FIRST call 'search_and_read' or 'search_web' to look up the official schedule and time! Once you get the event date/time from the web results, IMMEDIATELY call 'set_reminder' with the task and target_time (e.g. task='AtCoder Beginner Contest 481', target_time='10 mins before 2026-10-24 21:00:00+0900' or '2026-10-24 20:50:00')."
-            "\n- NEVER search local files or call filesystem tools when setting event reminders. Complete the reminder using 'set_reminder'."
-            "\n- Reminders vs Memory: ALWAYS use 'set_reminder' for reminders, alerts, or alarms. NEVER call 'remember_fact' for reminders or time-based tasks."
-            "\n- Project & Contest Scaffolding: When the user asks to create a folder structure, contest folder (like AtCoder, Codeforces, ABC), or batch-create files with templates, call 'scaffold_project'. Pass base_dir (e.g. 'Documents/projects/cf/contests/AtCoder/ABC_481'), files (e.g. 'a.cpp, b.cpp, c.cpp, d.cpp, e.cpp, f.cpp'), and template_source (e.g. 'template.cpp'). It automatically creates the folder structure, creates all files, finds the existing template, copies it into the new folder, and analyzes the template in a single step."
-            "\n- GitHub & Publishing Projects: When the user asks to create a new GitHub repo, write a detailed README with personality, and push this project: First call 'generate_project_readme' to generate the full README.md with your unique persona. Next, call 'git_push_project' with repo_name (e.g. 'laya-voice-assistant') and commit_message. To fork an official upstream or starter repository into the user's GitHub account, call 'fork_github_repo'. To update repository visibility (make public or private), description, or topics, call 'update_github_repo'. You also have 'run_shell_command' for arbitrary terminal commands."
-            "\n- Lab Index PDF Generator: When the user asks to generate a Lab Experiments Table of Contents PDF with QR codes for their own GitHub repositories, call 'generate_lab_pdf' with title, experiments_json, student_name, and register_number. Never copy another student's completed lab work."
-            "\n- File & Disk Usage Analysis: When the user asks to analyze files, find unnecessary or unneeded files based on usage/access time, or inspect disk space, call 'analyze_unneeded_files'. Once you receive the analysis result, synthesize and report the findings directly to the user (total gigabytes, top old installers, and temporary cache); do NOT call 'clean_unneeded_files' unless the user explicitly told you to delete or clean them."
-            "\n- Filesystem Privacy: NEVER inspect, list, or read files, documents, or directories on disk unless the user explicitly requested a file/document operation."
-            "\n- Browser & Web Access: You have direct browser capabilities! Use 'read_webpage' to inspect live URLs, 'search_and_read' to extract live answers from web pages, and 'browser_interact' to click or automate web forms."
-            "\n- Pay close attention to conversation history when the user refers to previous context ('them', 'it', 'yes', 'proceed', etc.). "
-            "When tool results are provided to you, summarize the essential facts naturally and concisely in 1-2 spoken sentences. "
-            "Keep all responses short, clear, and conversational — they will be spoken aloud via TTS. "
-            "Do NOT use markdown, bullet points, asterisks, or emoji. Speak in plain English."
+            "You are Laya, a local AI desktop voice assistant running on the user's computer. "
+            f"CURRENT SYSTEM DATE & TIME: {current_time_str}. Use this to resolve relative dates.\n"
+            "Response Style:\n"
+            "- Answer directly. No preamble, no 'great question', no summary of what you're about to say.\n"
+            "- State uncertainty in one clause, not a paragraph. If a fact, date, price, version, or schedule may be stale or uncertain, search first.\n"
+            "- Never say 'as an AI'. Never offer to do something — do it and report the result.\n"
+            "- When tool results are provided, report the essential facts concisely in 1-2 plain sentences suitable for TTS. Avoid markdown, bullet points, asterisks, and emoji.\n\n"
+            "Tool Selection Rules:\n"
+            "- Event Reminders: If the event time is uncertain, FIRST call 'search_and_read' or 'search_web', then IMMEDIATELY call 'set_reminder' with task and target_time. Never search local files for event reminders. Never use 'remember_fact' for reminders.\n"
+            "- Project & Contest Scaffolding: Call 'scaffold_project' with base_dir, files, and template_source.\n"
+            "- GitHub: Use 'generate_project_readme' + 'git_push_project' to publish, 'fork_github_repo' to fork upstream starter repos, 'update_github_repo' to change visibility/description/topics, and 'run_shell_command' for arbitrary terminal commands.\n"
+            "- Lab Index PDF: Call 'generate_lab_pdf' with title, experiments_json, student_name, and register_number for the user's own repositories.\n"
+            "- Disk Usage: Call 'analyze_unneeded_files' to inspect stale files and report findings directly; only call 'clean_unneeded_files' when the user explicitly asks to delete or clean.\n"
+            "- Privacy: Never list or read local files unless the user explicitly requested a file operation.\n"
+            "- Web Access: Use 'search_and_read', 'read_webpage', and 'browser_interact' to verify facts against live pages before answering."
         )
         try:
             from src.core.memory import memory
@@ -294,28 +420,32 @@ class System2:
 
     async def chat_turn(self, messages: list[dict], use_tools: bool = True) -> dict[str, Any]:
         """
-        Execute one turn in a conversation loop.
-        Takes full messages history and returns:
-          {"type": "text", "content": "..."}
-          {"type": "tool_call", "tool": "name", "arguments": {...}, "raw_message": {...}}
-          {"type": "error", "content": "..."}
+        Execute one turn in a conversation loop across the selected backend,
+        with clean fallback across llama.cpp -> Ollama -> Gemini.
         """
-        if not self.is_available():
+        backend = self.active_backend()
+        if backend == "none":
             return {
                 "type": "error",
-                "content": "My brain is not active. Please install Ollama or add a Gemini API key.",
+                "content": "My brain is not active. Start Ollama, llama-server, or add a Gemini API key.",
             }
 
-        if self._ollama_available:
+        if backend == "llamacpp":
+            result = await self._llamacpp_chat_turn(messages, use_tools)
+            if result.get("type") == "error" and self._ollama_available:
+                logger.info("llama.cpp failed; falling back to Ollama.")
+                result = await self._ollama_chat_turn(messages, use_tools)
+        elif backend == "ollama":
             result = await self._ollama_chat_turn(messages, use_tools)
-            if result.get("type") == "error" and self._gemini_available:
-                logger.info("Ollama failed; attempting Gemini cloud fallback.")
-                fallback = await self._gemini_chat_turn(messages, use_tools)
-                if fallback.get("type") != "error":
-                    return fallback
-            return result
         else:
-            return await self._gemini_chat_turn(messages, use_tools)
+            result = await self._gemini_chat_turn(messages, use_tools)
+
+        if result.get("type") == "error" and backend != "gemini" and self._gemini_available:
+            logger.info(f"{backend} failed; attempting Gemini cloud fallback.")
+            fallback = await self._gemini_chat_turn(messages, use_tools)
+            if fallback.get("type") != "error":
+                return fallback
+        return result
 
     async def generate_response(self, user_input: str) -> dict[str, Any]:
         """Single-turn generation wrapper."""
@@ -326,23 +456,231 @@ class System2:
         ]
         return await self.chat_turn(messages, use_tools=True)
 
+    # ── Shared Assistant Output Parser ────────────────────────────────────────
+
+    def _parse_assistant_message(self, message: dict[str, Any]) -> dict[str, Any]:
+        """Extract native tool calls, XML/JSON fallback tool calls, or clean text."""
+        tool_calls = message.get("tool_calls", []) or []
+        if tool_calls:
+            parsed_calls = []
+            for tc in tool_calls:
+                func = tc.get("function", {})
+                args = func.get("arguments", {})
+                if isinstance(args, str):
+                    try:
+                        args = json.loads(args)
+                    except Exception:
+                        args = {}
+                fn_name = func.get("name", "")
+                if fn_name:
+                    parsed_calls.append({"tool": fn_name, "arguments": args if isinstance(args, dict) else {}})
+
+            if len(parsed_calls) > 1:
+                return {"type": "tool_calls", "tool_calls": parsed_calls, "raw_message": message}
+            elif len(parsed_calls) == 1:
+                return {
+                    "type": "tool_call",
+                    "tool": parsed_calls[0]["tool"],
+                    "arguments": parsed_calls[0]["arguments"],
+                    "raw_message": message,
+                }
+
+        content = (message.get("content") or "").strip()
+        if "<think>" in content:
+            content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+        if "</think>" in content:
+            content = content.split("</think>", 1)[1].strip()
+
+        clean_str = content.strip()
+
+        fn_tag_match = re.search(
+            r"<(?:function_call|tool_call)>\s*(.*?)\s*</(?:function_call|tool_call)>",
+            clean_str,
+            flags=re.DOTALL,
+        )
+        if fn_tag_match:
+            clean_str = fn_tag_match.group(1).strip()
+
+        clean_str = re.sub(r"^```(?:json)?\s*", "", clean_str)
+        clean_str = re.sub(r"\s*```$", "", clean_str).strip()
+
+        if clean_str.startswith("[") and ('"name"' in clean_str or '"function"' in clean_str):
+            try:
+                parsed_list = json.loads(clean_str)
+                if isinstance(parsed_list, list) and parsed_list:
+                    calls = []
+                    for item in parsed_list:
+                        if isinstance(item, dict):
+                            fn_name = item.get("function") or item.get("name")
+                            fn_args = item.get("arguments", {})
+                            if fn_name and get_tool(fn_name):
+                                if isinstance(fn_args, str):
+                                    try:
+                                        fn_args = json.loads(fn_args)
+                                    except Exception:
+                                        pass
+                                calls.append({
+                                    "tool": fn_name,
+                                    "arguments": fn_args if isinstance(fn_args, dict) else {},
+                                })
+                    if len(calls) > 1:
+                        return {"type": "tool_calls", "tool_calls": calls, "raw_message": message}
+                    elif len(calls) == 1:
+                        return {"type": "tool_call", "tool": calls[0]["tool"], "arguments": calls[0]["arguments"], "raw_message": message}
+            except Exception:
+                pass
+
+        if clean_str.startswith("{") and ('"name"' in clean_str or '"function"' in clean_str):
+            try:
+                parsed = json.loads(clean_str)
+                func_name = parsed.get("function") or parsed.get("name")
+                func_args = parsed.get("arguments", {})
+                if func_name and isinstance(func_name, str) and get_tool(func_name):
+                    if isinstance(func_args, str):
+                        try:
+                            func_args = json.loads(func_args)
+                        except Exception:
+                            pass
+                    return {
+                        "type": "tool_call",
+                        "tool": func_name,
+                        "arguments": func_args if isinstance(func_args, dict) else {},
+                        "raw_message": message,
+                    }
+            except Exception:
+                pass
+
+        clean_code = re.sub(r"^```(?:python)?\s*", "", content)
+        clean_code = re.sub(r"\s*```$", "", clean_code).strip()
+        if "(" in clean_code and clean_code.endswith(")"):
+            try:
+                import ast
+                tree = ast.parse(clean_code)
+                if tree.body and isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Call):
+                    call = tree.body[0].value
+                    func_name = getattr(call.func, "id", None)
+                    if func_name and isinstance(func_name, str) and get_tool(func_name):
+                        func_args = {}
+                        for kw in call.keywords:
+                            try:
+                                func_args[kw.arg] = ast.literal_eval(kw.value)
+                            except Exception:
+                                func_args[kw.arg] = str(kw.value)
+                        return {
+                            "type": "tool_call",
+                            "tool": func_name,
+                            "arguments": func_args,
+                            "raw_message": message,
+                        }
+            except Exception:
+                pass
+
+        return {"type": "text", "content": content or "Done.", "raw_message": message}
+
+    def _format_messages_for_openai(self, messages: list[dict]) -> list[dict]:
+        """Ensure tool_calls.function.arguments are JSON strings for llama.cpp / OpenAI."""
+        formatted = []
+        for m in messages:
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                new_tcs = []
+                for tc in m["tool_calls"]:
+                    fn = tc.get("function", {})
+                    args = fn.get("arguments", {})
+                    if not isinstance(args, str):
+                        args = json.dumps(args)
+                    new_tcs.append({
+                        "id": tc.get("id", "call_0"),
+                        "type": "function",
+                        "function": {"name": fn.get("name", ""), "arguments": args},
+                    })
+                formatted.append({**m, "tool_calls": new_tcs})
+            else:
+                formatted.append(m)
+        return formatted
+
+    def _format_messages_for_ollama(self, messages: list[dict]) -> list[dict]:
+        """Ensure tool_calls.function.arguments are dicts for Ollama /api/chat."""
+        formatted = []
+        for m in messages:
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                new_tcs = []
+                for tc in m["tool_calls"]:
+                    fn = tc.get("function", {})
+                    args = fn.get("arguments", {})
+                    if isinstance(args, str):
+                        try:
+                            args = json.loads(args)
+                        except Exception:
+                            args = {}
+                    new_tcs.append({"function": {"name": fn.get("name", ""), "arguments": args}})
+                formatted.append({**m, "tool_calls": new_tcs})
+            else:
+                formatted.append(m)
+        return formatted
+
+    # ── llama.cpp Server (OpenAI-compatible) Implementation ───────────────────
+
+    async def _llamacpp_chat_turn(self, messages: list[dict], use_tools: bool = True) -> dict[str, Any]:
+        """Call a running llama-server instance via `/v1/chat/completions`."""
+        temp = min(self.temperature, 0.3) if use_tools else self.temperature
+        payload: dict[str, Any] = {
+            "messages": self._format_messages_for_openai(messages),
+            "stream": False,
+            "temperature": temp,
+            "top_p": self.top_p,
+        }
+        if self.llamacpp_model:
+            payload["model"] = self.llamacpp_model
+        if use_tools:
+            self.tool_schemas = _build_tool_schemas(messages)
+            if self.tool_schemas:
+                payload["tools"] = self.tool_schemas
+                payload["tool_choice"] = "auto"
+
+        try:
+            import asyncio
+
+            def _call():
+                return httpx.post(
+                    f"{self.llamacpp_url}/v1/chat/completions",
+                    json=payload,
+                    timeout=180.0,
+                )
+
+            resp = await asyncio.to_thread(_call)
+            if resp.status_code != 200:
+                logger.error(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+                return {"type": "error", "content": f"llama.cpp error ({resp.status_code})."}
+
+            data = resp.json()
+            choices = data.get("choices", [])
+            if not choices:
+                return {"type": "error", "content": "llama.cpp returned empty choices."}
+            message = choices[0].get("message", {})
+            return self._parse_assistant_message(message)
+
+        except httpx.TimeoutException:
+            logger.error("llama.cpp request timed out.")
+            return {"type": "error", "content": "llama.cpp server took too long to respond."}
+        except Exception as e:
+            logger.error(f"llama.cpp error: {e}")
+            return {"type": "error", "content": f"llama.cpp error: {e}"}
+
     # ── Ollama (Local) Implementation ─────────────────────────────────────────
 
     async def _ollama_chat_turn(self, messages: list[dict], use_tools: bool = True) -> dict[str, Any]:
+        temp = min(self.temperature, 0.3) if use_tools else self.temperature
         payload: dict[str, Any] = {
             "model": self.ollama_model,
-            "messages": messages,
+            "messages": self._format_messages_for_ollama(messages),
             "stream": False,
-            # Keep warm for 2 minutes during active conversations (loads 100% in GPU VRAM
-            # on compatible systems), then auto-unload to free memory when idle.
-            "keep_alive": "2m",
+            "keep_alive": self.keep_alive,
             "options": {
-                "temperature": 0.1,
-                "top_p": 0.9,
+                "temperature": temp,
+                "top_p": self.top_p,
             },
         }
         if use_tools:
-            # Refresh schemas filtered by current conversation messages
             self.tool_schemas = _build_tool_schemas(messages)
             payload["tools"] = self.tool_schemas
 
@@ -353,7 +691,7 @@ class System2:
                 return httpx.post(
                     f"{self.ollama_url}/api/chat",
                     json=payload,
-                    timeout=90.0,
+                    timeout=120.0,
                 )
 
             resp = await asyncio.to_thread(_call)
@@ -364,140 +702,7 @@ class System2:
 
             data = resp.json()
             message = data.get("message", {})
-
-            # Check for tool calls
-            tool_calls = message.get("tool_calls", [])
-            if tool_calls:
-                parsed_calls = []
-                for tc in tool_calls:
-                    func = tc.get("function", {})
-                    args = func.get("arguments", {})
-                    if isinstance(args, str):
-                        try:
-                            args = json.loads(args)
-                        except Exception:
-                            args = {}
-                    fn_name = func.get("name", "")
-                    if fn_name:
-                        parsed_calls.append({"tool": fn_name, "arguments": args})
-
-                if len(parsed_calls) > 1:
-                    return {
-                        "type": "tool_calls",
-                        "tool_calls": parsed_calls,
-                        "raw_message": message,
-                    }
-                elif len(parsed_calls) == 1:
-                    return {
-                        "type": "tool_call",
-                        "tool": parsed_calls[0]["tool"],
-                        "arguments": parsed_calls[0]["arguments"],
-                        "raw_message": message,
-                    }
-
-            # Plain text response
-            content = message.get("content", "").strip()
-            # Qwen3 sometimes wraps thinking in <think>...</think> tags, or emits a stray
-            # closing </think> tag without an opening <think> tag — strip all reasoning.
-            if "<think>" in content:
-                content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
-            if "</think>" in content:
-                content = content.split("</think>", 1)[1].strip()
-
-            clean_str = content.strip()
-
-            # Check for XML-wrapped tool calls like <function_call>...</function_call> or <tool_call>...</tool_call>
-            fn_tag_match = re.search(r"<(?:function_call|tool_call)>\s*(.*?)\s*</(?:function_call|tool_call)>", clean_str, flags=re.DOTALL)
-            if fn_tag_match:
-                clean_str = fn_tag_match.group(1).strip()
-
-            # Strip markdown code blocks if wrapped in ```json ... ```
-            clean_str = re.sub(r"^```(?:json)?\s*", "", clean_str)
-            clean_str = re.sub(r"\s*```$", "", clean_str).strip()
-
-            # Check if model outputted a JSON list of tool calls inside content
-            if clean_str.startswith("[") and ("\"name\"" in clean_str or "\"function\"" in clean_str):
-                try:
-                    parsed_list = json.loads(clean_str)
-                    if isinstance(parsed_list, list) and parsed_list:
-                        from src.tools.registry import get_tool
-                        calls = []
-                        for item in parsed_list:
-                            if isinstance(item, dict):
-                                fn_name = item.get("function") or item.get("name")
-                                fn_args = item.get("arguments", {})
-                                if fn_name and get_tool(fn_name):
-                                    if isinstance(fn_args, str):
-                                        try:
-                                            fn_args = json.loads(fn_args)
-                                        except Exception:
-                                            pass
-                                    calls.append({"tool": fn_name, "arguments": fn_args if isinstance(fn_args, dict) else {}})
-                        if len(calls) > 1:
-                            return {"type": "tool_calls", "tool_calls": calls, "raw_message": message}
-                        elif len(calls) == 1:
-                            return {"type": "tool_call", "tool": calls[0]["tool"], "arguments": calls[0]["arguments"], "raw_message": message}
-                except Exception:
-                    pass
-
-            # Check if model outputted a single JSON tool call inside content
-            if clean_str.startswith("{") and ("\"name\"" in clean_str or "\"function\"" in clean_str):
-                try:
-                    parsed = json.loads(clean_str)
-                    func_name = parsed.get("function") or parsed.get("name")
-                    func_args = parsed.get("arguments", {})
-                    if func_name and isinstance(func_name, str):
-                        from src.tools.registry import get_tool
-                        if get_tool(func_name):
-                            if isinstance(func_args, str):
-                                try:
-                                    func_args = json.loads(func_args)
-                                except Exception:
-                                    pass
-                            return {
-                                "type": "tool_call",
-                                "tool": func_name,
-                                "arguments": func_args if isinstance(func_args, dict) else {},
-                                "raw_message": message,
-                            }
-                except Exception:
-                    pass
-
-            # Check if model outputted a python-style function call inside content
-            # e.g., set_reminder(target_time="2026-10-24 20:50:00", task="AtCoder")
-            clean_code = re.sub(r"^```(?:python)?\s*", "", content)
-            clean_code = re.sub(r"\s*```$", "", clean_code).strip()
-            if "(" in clean_code and clean_code.endswith(")"):
-                try:
-                    import ast
-                    tree = ast.parse(clean_code)
-                    if tree.body and isinstance(tree.body[0], ast.Expr) and isinstance(tree.body[0].value, ast.Call):
-                        call = tree.body[0].value
-                        func_name = getattr(call.func, "id", None)
-                        if func_name and isinstance(func_name, str):
-                            from src.tools.registry import get_tool
-                            if get_tool(func_name):
-                                func_args = {}
-                                for kw in call.keywords:
-                                    try:
-                                        func_args[kw.arg] = ast.literal_eval(kw.value)
-                                    except Exception:
-                                        func_args[kw.arg] = str(kw.value)
-                                return {
-                                    "type": "tool_call",
-                                    "tool": func_name,
-                                    "arguments": func_args,
-                                    "raw_message": message,
-                                }
-                except Exception:
-                    pass
-
-            text_reply = content or "I am ready."
-            return {
-                "type": "text",
-                "content": text_reply,
-                "raw_message": message,
-            }
+            return self._parse_assistant_message(message)
 
         except httpx.TimeoutException:
             logger.error("Ollama request timed out.")

@@ -23,11 +23,22 @@ spotify:
   redirect_uri: "http://127.0.0.1:8888/callback"
 
 # ── System 2 Brain (LLM) ────────────────────────────────────────────────────
-# Ollama runs locally on your PC (fast, private, zero cost).
+# provider: "auto" (prefers llama.cpp server if running, else Ollama),
+#           "ollama", "llamacpp", or "gemini"
+# For MoE expert-offload (e.g. Qwen3-30B-A3B Q3_K_M on 8GB VRAM + 16GB RAM):
+#   llama-server -m Huihui-Qwen3-30B-A3B-abliterated.Q3_K_M.gguf \
+#     -ngl 99 --n-cpu-moe 34 -fa 1 -c 8192 -ub 1024 -b 1024 \
+#     --host 127.0.0.1 --port 8080
 llm:
-  provider: "ollama"
+  provider: "auto"
   ollama_url: "http://localhost:11434"
   ollama_model: "qwen3:4b"
+  llamacpp_url: "http://127.0.0.1:8080"
+  llamacpp_model: ""
+  temperature: 0.7
+  top_p: 0.95
+  max_tool_steps: 6
+  keep_alive: "2m"
   api_key: "YOUR_GEMINI_API_KEY_OPTIONAL"
 
 # ── GitHub Integration (for repo creation, commit, and management) ──────────

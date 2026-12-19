@@ -27,10 +27,16 @@ _DEFAULTS: dict[str, Any] = {
         "default_model": "english",
     },
     "llm": {
-        "provider": "ollama",
+        "provider": "auto",  # auto | ollama | llamacpp | gemini
         "api_key": "",
         "ollama_url": "http://localhost:11434",
         "ollama_model": "qwen3:4b",
+        "llamacpp_url": "http://127.0.0.1:8080",
+        "llamacpp_model": "",
+        "temperature": 0.7,
+        "top_p": 0.95,
+        "max_tool_steps": 6,
+        "keep_alive": "2m",
     },
     "github": {
         "token": "",
@@ -81,10 +87,16 @@ class LayaConfig:
 
 @dataclass(frozen=True)
 class LLMConfig:
-    provider: str = "ollama"
+    provider: str = "auto"
     api_key: str = ""
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen3:4b"
+    llamacpp_url: str = "http://127.0.0.1:8080"
+    llamacpp_model: str = ""
+    temperature: float = 0.7
+    top_p: float = 0.95
+    max_tool_steps: int = 6
+    keep_alive: str = "2m"
 
 
 @dataclass(frozen=True)

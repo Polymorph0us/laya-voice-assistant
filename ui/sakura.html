@@ -626,11 +626,45 @@
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 5px;
-    padding: 12px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 12px 10px;
     border-bottom: 1px solid var(--border);
   }
+  .code-box {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 10.5px;
+    line-height: 1.45;
+    padding: 8px 9px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--border);
+    color: var(--gold);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 5px 0 8px;
+  }
+  [data-theme="hanami"] .code-box { background: rgba(92, 61, 78, 0.08); color: #7a4c18; }
+  .field select {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--panel-strong);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 7px 9px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .range-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 2px;
+  }
+  .range-input { width: 100%; accent-color: var(--sakura); }
   .tab-btn {
     border: 1px solid transparent;
     background: transparent;
@@ -906,6 +940,7 @@
   <aside class="inspector glass">
     <div class="tabs">
       <button class="tab-btn active" data-tab="overview">Memory</button>
+      <button class="tab-btn" data-tab="brain">Brain</button>
       <button class="tab-btn" data-tab="lab">Lab PDF</button>
       <button class="tab-btn" data-tab="tools">Tools</button>
     </div>
@@ -923,6 +958,60 @@
       <div class="card">
         <h4>💡 Voice Tip</h4>
         <div class="empty">Click the sakura orb or the 🎙 button to dictate commands directly. Dangerous actions always pause with Approve / Cancel buttons.</div>
+      </div>
+    </div>
+
+    <!-- Brain & Models Tab -->
+    <div class="tab-body" id="tab-brain">
+      <div class="card">
+        <h4>🧠 Multi-Backend Brain</h4>
+        <div class="kv-item"><span class="kv-key">Active</span><span class="kv-val" id="bActive">--</span></div>
+        <div class="kv-item"><span class="kv-key">Ollama</span><span class="kv-val" id="bOllama">--</span></div>
+        <div class="kv-item"><span class="kv-key">llama.cpp</span><span class="kv-val" id="bLlama">--</span></div>
+        <div class="field" style="margin-top:8px">
+          <label>Routing Mode</label>
+          <select id="bProvider">
+            <option value="auto">Auto (llama.cpp → Ollama → Gemini)</option>
+            <option value="ollama">Ollama (fast local)</option>
+            <option value="llamacpp">llama.cpp Server (MoE offload)</option>
+            <option value="gemini">Gemini Cloud</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Ollama Model</label>
+          <select id="bOllamaModel"></select>
+        </div>
+        <div class="field">
+          <label>llama.cpp Server URL</label>
+          <input id="bLlamaUrl" value="http://127.0.0.1:8080" />
+        </div>
+        <div class="field">
+          <div class="range-row"><span>Temperature</span><span id="bTempVal">0.70</span></div>
+          <input class="range-input" id="bTemp" type="range" min="0" max="1.2" step="0.05" value="0.7" />
+        </div>
+        <div class="field">
+          <div class="range-row"><span>Top-P</span><span id="bTopPVal">0.95</span></div>
+          <input class="range-input" id="bTopP" type="range" min="0.5" max="1" step="0.01" value="0.95" />
+        </div>
+        <div class="field">
+          <div class="range-row"><span>Max Tool Steps</span><span id="bStepsVal">6</span></div>
+          <input class="range-input" id="bSteps" type="range" min="2" max="8" step="1" value="6" />
+        </div>
+        <div style="display:flex;gap:7px">
+          <button class="btn-ghost" id="bProbeBtn" style="flex:1">↻ Probe</button>
+          <button class="btn-primary" id="bSaveBtn" style="flex:1">Apply</button>
+        </div>
+        <div id="bStatusMsg" class="empty" style="margin-top:6px"></div>
+      </div>
+
+      <div class="card">
+        <h4>⚡ RTX 5060 (8 GB) Model Recipes</h4>
+        <div class="empty"><strong>Max Brain (MoE Expert Offload):</strong> ~15 GB disk, uses ~14–16 GB RAM</div>
+        <div class="code-box">llama-server -m Huihui-Qwen3-30B-A3B-abliterated.Q3_K_M.gguf -ngl 99 --n-cpu-moe 34 -fa 1 -c 8192 -ub 1024 -b 1024 --host 127.0.0.1 --port 8080</div>
+        <div class="empty"><strong>Fast Agent Loop (4B, already installed):</strong> <code>qwen3:4b</code> (~2.5 GB VRAM)</div>
+        <div class="empty" style="margin-top:6px"><strong>Balanced (9B) or MoE via Ollama:</strong></div>
+        <div class="code-box">ollama pull hf.co/mradermacher/Huihui-Qwen3-30B-A3B-abliterated-GGUF:Q3_K_M</div>
+        <div class="empty">Start <code>llama-server</code> and hit <strong>↻ Probe</strong> — in <code>Auto</code> mode Laya switches to it immediately.</div>
       </div>
     </div>
 
@@ -1293,9 +1382,9 @@
     document.getElementById('cpuBar').style.width = `${Math.min(100, s.cpu_percent || 0)}%`;
     document.getElementById('ramVal').textContent = `${s.ram_used_gb ?? '--'} / ${s.ram_total_gb ?? '--'} GB`;
     document.getElementById('ramBar').style.width = `${Math.min(100, s.ram_percent || 0)}%`;
-    document.getElementById('llmVal').textContent = s.ollama_available
-      ? s.ollama_model
-      : (s.gemini_available ? 'Gemini Cloud' : 'Fast-Path Only');
+    document.getElementById('llmVal').textContent = s.active_model
+      ? `${s.active_model} (${s.active_backend || 'local'})`
+      : (s.ollama_available ? s.ollama_model : (s.gemini_available ? 'Gemini Cloud' : 'Fast-Path Only'));
     document.getElementById('toolCount').textContent = s.tool_count ?? '--';
 
     // Render timers
@@ -1454,7 +1543,66 @@
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.tab-body').forEach(p => p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab));
       if (btn.dataset.tab === 'tools') loadTools();
+      if (btn.dataset.tab === 'brain') loadBrain();
     });
+  });
+
+  // ── Brain / Model Switcher ─────────────────────────────────────────────
+  function renderBrain(m) {
+    if (!m) return;
+    document.getElementById('bActive').textContent = `${m.active_model} (${m.active_backend})`;
+    document.getElementById('bOllama').textContent = m.ollama_available ? `Online (${(m.ollama_models || []).length})` : 'Offline';
+    document.getElementById('bLlama').textContent = m.llamacpp_available ? `Online (${m.llamacpp_model || 'ready'})` : 'Offline';
+    document.getElementById('bProvider').value = m.provider || 'auto';
+    document.getElementById('bLlamaUrl').value = m.llamacpp_url || 'http://127.0.0.1:8080';
+    const sel = document.getElementById('bOllamaModel');
+    const models = m.ollama_models && m.ollama_models.length ? m.ollama_models : [m.ollama_model || 'qwen3:4b'];
+    sel.innerHTML = '';
+    for (const name of models) {
+      const opt = document.createElement('option');
+      opt.value = name; opt.textContent = name;
+      if (name === m.ollama_model) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    const t = m.temperature ?? 0.7, tp = m.top_p ?? 0.95, st = m.max_tool_steps ?? 6;
+    document.getElementById('bTemp').value = t; document.getElementById('bTempVal').textContent = Number(t).toFixed(2);
+    document.getElementById('bTopP').value = tp; document.getElementById('bTopPVal').textContent = Number(tp).toFixed(2);
+    document.getElementById('bSteps').value = st; document.getElementById('bStepsVal').textContent = st;
+  }
+  async function loadBrain() {
+    const r = await fetch('/api/models');
+    if (r.ok) renderBrain(await r.json());
+  }
+  ['bTemp', 'bTopP', 'bSteps'].forEach(id => {
+    document.getElementById(id).addEventListener('input', (e) => {
+      const val = e.target.value;
+      document.getElementById(id + 'Val').textContent = id === 'bSteps' ? val : Number(val).toFixed(2);
+    });
+  });
+  document.getElementById('bProbeBtn').addEventListener('click', async () => {
+    const r = await fetch('/api/models/probe', { method: 'POST' });
+    if (r.ok) {
+      renderBrain(await r.json());
+      document.getElementById('bStatusMsg').textContent = 'Probed Ollama & llama.cpp server.';
+    }
+  });
+  document.getElementById('bSaveBtn').addEventListener('click', async () => {
+    const r = await fetch('/api/models/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider: document.getElementById('bProvider').value,
+        ollama_model: document.getElementById('bOllamaModel').value,
+        llamacpp_url: document.getElementById('bLlamaUrl').value.trim(),
+        temperature: Number(document.getElementById('bTemp').value),
+        top_p: Number(document.getElementById('bTopP').value),
+        max_tool_steps: Number(document.getElementById('bSteps').value),
+      }),
+    });
+    if (r.ok) {
+      renderBrain(await r.json());
+      document.getElementById('bStatusMsg').textContent = 'Updated active brain live.';
+    }
   });
 
   let allTools = [];

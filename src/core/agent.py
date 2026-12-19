@@ -34,6 +34,13 @@ class LayaAgent:
             api_key=config.llm.api_key,
             ollama_url=getattr(config.llm, "ollama_url", "http://localhost:11434"),
             ollama_model=getattr(config.llm, "ollama_model", "qwen3:4b"),
+            llamacpp_url=getattr(config.llm, "llamacpp_url", "http://127.0.0.1:8080"),
+            llamacpp_model=getattr(config.llm, "llamacpp_model", ""),
+            provider=getattr(config.llm, "provider", "auto"),
+            temperature=getattr(config.llm, "temperature", 0.7),
+            top_p=getattr(config.llm, "top_p", 0.95),
+            keep_alive=getattr(config.llm, "keep_alive", "2m"),
+            max_tool_steps=getattr(config.llm, "max_tool_steps", 6),
         )
         self._pending_confirmation: dict[str, Any] | None = None
         logger.info("LayaAgent initialized")
@@ -114,9 +121,19 @@ class LayaAgent:
         return {
             "assistant_name": getattr(self.config.assistant, "name", "Laya"),
             "llm_available": self.system2.is_available(),
+            "active_backend": self.system2.active_backend(),
+            "active_model": self.system2.active_model_name(),
+            "provider": self.system2.provider,
             "ollama_available": self.system2._ollama_available,
             "ollama_model": self.system2.ollama_model,
+            "ollama_models": self.system2._ollama_models,
+            "llamacpp_available": self.system2._llamacpp_available,
+            "llamacpp_url": self.system2.llamacpp_url,
+            "llamacpp_model": self.system2.llamacpp_model,
             "gemini_available": self.system2._gemini_available,
+            "temperature": self.system2.temperature,
+            "top_p": self.system2.top_p,
+            "max_tool_steps": self.system2.max_tool_steps,
             "tool_count": len(_TOOLS),
             "cpu_percent": round(psutil.cpu_percent(interval=None), 1),
             "ram_percent": round(mem.percent, 1),
@@ -213,7 +230,7 @@ class LayaAgent:
                 {"role": "user", "content": user_input},
             ]
 
-            max_steps = 5
+            max_steps = self.system2.max_tool_steps
             executed_calls: list[str] = []
             for step in range(max_steps):
                 response = await self.system2.chat_turn(messages, use_tools=True)
@@ -308,12 +325,19 @@ class LayaAgent:
                             "data": result.data or {},
                         })
 
+                        call_id = f"call_{step}_{len(executed_calls)}"
                         messages.append({
                             "role": "assistant",
-                            "tool_calls": [{"function": {"name": tool_name, "arguments": arguments}}]
+                            "content": "",
+                            "tool_calls": [{
+                                "id": call_id,
+                                "type": "function",
+                                "function": {"name": tool_name, "arguments": json.dumps(arguments)},
+                            }],
                         })
                         messages.append({
                             "role": "tool",
+                            "tool_call_id": call_id,
                             "content": tool_output,
                         })
 

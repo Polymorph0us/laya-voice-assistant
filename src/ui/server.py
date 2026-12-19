@@ -64,6 +64,15 @@ class TTSRequest(BaseModel):
     text: str
 
 
+class ModelSelectRequest(BaseModel):
+    provider: str | None = None
+    ollama_model: str | None = None
+    llamacpp_url: str | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tool_steps: int | None = None
+
+
 class _WebUIState:
     def __init__(self) -> None:
         self.agent: LayaAgent | None = None
@@ -148,6 +157,35 @@ async def api_status() -> JSONResponse:
 @app.get("/api/tools")
 async def api_tools() -> JSONResponse:
     return JSONResponse({"tools": _list_tools_grouped()})
+
+
+@app.get("/api/models")
+async def api_models() -> JSONResponse:
+    agent = state.ensure_agent()
+    return JSONResponse(agent.system2.get_backends_status())
+
+
+@app.post("/api/models/probe")
+async def api_models_probe() -> JSONResponse:
+    agent = state.ensure_agent()
+    status = agent.system2.probe_backends()
+    await state.broadcast({"type": "status", "data": agent.get_status_snapshot()})
+    return JSONResponse(status)
+
+
+@app.post("/api/models/select")
+async def api_models_select(req: ModelSelectRequest) -> JSONResponse:
+    agent = state.ensure_agent()
+    status = agent.system2.select_backend(
+        provider=req.provider,
+        ollama_model=req.ollama_model,
+        llamacpp_url=req.llamacpp_url,
+        temperature=req.temperature,
+        top_p=req.top_p,
+        max_tool_steps=req.max_tool_steps,
+    )
+    await state.broadcast({"type": "status", "data": agent.get_status_snapshot()})
+    return JSONResponse(status)
 
 
 @app.post("/api/chat")
