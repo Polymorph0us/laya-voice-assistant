@@ -32,11 +32,14 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
     from src.tools.registry import ensure_tools_loaded
     ensure_tools_loaded()
 
-    # Determine conversational domain context
+    # Determine conversational domain context from NON-SYSTEM messages only.
+    # (Previously scanning system messages caused EVERY domain flag to always be True!)
     user_requests_text = ""
     context_text = ""
     if messages:
         for m in messages:
+            if m.get("role") == "system":
+                continue
             content = m.get("content")
             text_val = ""
             if isinstance(content, str):
@@ -59,11 +62,13 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
 
     disk_keywords = (
         "unneeded", "unnecessary", "unused", "usetime", "use time", "usage",
-        "cleanup", "clean", "junk", "temp", "cache", "storage", "free space",
-        "disk space", "installer", "installers", "downloads", "large file", "large files"
+        "cleanup", "clean up", "junk", "temp", "temporary", "cache", "storage",
+        "free space", "disk space", "installer", "installers", "downloads",
+        "large file", "large files", "stale file", "stale files", "clean files",
+        "clear temp", "clear cache", "delete temp"
     )
     has_file_context = any(kw in context_text for kw in file_keywords) if context_text else False
-    has_disk_context = any(kw in context_text for kw in disk_keywords) or has_file_context
+    has_disk_context = any(kw in context_text for kw in disk_keywords) if context_text else False
 
     github_keywords = (
         "github", "repo", "repos", "repository", "repositories", "fork", "forks",
@@ -71,8 +76,50 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
     )
     has_github_context = any(kw in context_text for kw in github_keywords) if context_text else False
 
-    shell_keywords = ("shell", "terminal", "command", "cmd", "powershell", "bash", "execute", "run", "git", "npm", "pip", "pytest", "python", "script")
+    shell_keywords = (
+        "shell", "terminal", "command", "cmd", "powershell", "bash", "execute",
+        "git", "npm", "pip", "pytest", "python", "script"
+    )
     has_shell_context = any(kw in context_text for kw in shell_keywords) if context_text else False
+
+    browser_keywords = (
+        "website", "url", "http", "https", "www", "webpage", "browser", "click",
+        "navigate", "open site", "read page", "atcoder", "schedule", "contest", "latest", "search"
+    )
+    has_browser_context = any(kw in context_text for kw in browser_keywords) if context_text else False
+
+    perception_keywords = (
+        "screenshot", "screen", "window", "active window", "clipboard", "copy", "paste",
+        "type ", "typing", "lock pc", "lock screen", "lock my pc", "looking at"
+    )
+    has_perception_context = any(kw in context_text for kw in perception_keywords) if context_text else False
+
+    memory_keywords = (
+        "remember", "recall", "forget", "memory", "fact", "facts", "know about me", "my profile"
+    )
+    has_memory_context = any(kw in context_text for kw in memory_keywords) if context_text else False
+
+    lab_keywords = (
+        "lab pdf", "lab index", "experiment", "experiments", "qr code", "qr",
+        "table of contents", "toc", "generate pdf", "create pdf", "make a pdf", "make pdf", ".pdf"
+    )
+    has_lab_context = any(kw in context_text for kw in lab_keywords) if context_text else False
+
+    # Smart follow-up detection: e.g. "clear them" right after a disk analysis message
+    followup_cleanup = bool(
+        re.search(r"\b(clear|clean|delete|remove)\s+(them|those|it|that)\b", user_requests_text)
+        and any(w in context_text for w in ("unneeded", "temporary cache", "old installers", "stale downloads"))
+    )
+    if followup_cleanup:
+        has_disk_context = True
+
+    clean_intent = followup_cleanup or any(
+        re.search(rf"\b{w}\b", user_requests_text)
+        for w in ("clean", "cleanup", "delete", "purge", "remove", "wipe")
+    ) or any(
+        phrase in user_requests_text
+        for phrase in ("clear temp", "clear cache", "clear junk", "clear installers", "clear those files")
+    )
 
     tools = []
     for name, registered_tool in _TOOLS.items():
@@ -80,12 +127,11 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
             continue
 
         # Prune disk analysis & cleanup tools unless disk/file cleanup context
-        if name in ("analyze_unneeded_files", "clean_unneeded_files") and not has_disk_context:
+        if name == "analyze_unneeded_files" and not (has_disk_context or has_file_context):
             continue
 
-        # Only expose destructive clean_unneeded_files if user explicitly asked to clean or delete
-        clean_intent = any(w in user_requests_text for w in ("clean", "cleanup", "delete", "purge", "remove", "clear", "wipe"))
-        if name == "clean_unneeded_files" and not clean_intent:
+        # Only expose destructive clean_unneeded_files if user explicitly asked to clean/delete disk files
+        if name == "clean_unneeded_files" and not (clean_intent and has_disk_context):
             continue
 
         # Prune MCP filesystem tools and native file tools unless user requested file/folder operations
@@ -93,11 +139,27 @@ def _build_tool_schemas(messages: list[dict] | None = None) -> list[dict]:
             continue
 
         # Prune GitHub repo management tools unless user requested GitHub operations
-        if name in ("cleanup_forked_repos", "create_github_repo", "delete_github_repo", "list_github_repos", "git_push_project", "update_github_repo") and not has_github_context:
+        if name in ("cleanup_forked_repos", "create_github_repo", "delete_github_repo", "list_github_repos", "git_push_project", "update_github_repo", "fork_github_repo") and not has_github_context:
+            continue
+
+        # Prune lab PDF tool unless relevant
+        if name == "generate_lab_pdf" and not has_lab_context:
             continue
 
         # Prune shell tools unless user requested shell/command/github operations
         if name in ("run_shell_command",) and not (has_shell_context or has_github_context):
+            continue
+
+        # Prune heavy browser automation tools unless relevant
+        if name in ("browser_interact", "read_webpage", "search_and_read") and not has_browser_context:
+            continue
+
+        # Prune perception/GUI tools unless relevant
+        if name in ("get_active_window", "get_clipboard_text", "copy_to_clipboard", "type_into_active_window", "take_screenshot", "lock_pc") and not has_perception_context:
+            continue
+
+        # Prune memory tools unless relevant
+        if name in ("remember_fact", "recall_fact", "forget_fact", "list_known_facts") and not has_memory_context:
             continue
 
         properties = {}
@@ -210,7 +272,8 @@ class System2:
             "\n- NEVER search local files or call filesystem tools when setting event reminders. Complete the reminder using 'set_reminder'."
             "\n- Reminders vs Memory: ALWAYS use 'set_reminder' for reminders, alerts, or alarms. NEVER call 'remember_fact' for reminders or time-based tasks."
             "\n- Project & Contest Scaffolding: When the user asks to create a folder structure, contest folder (like AtCoder, Codeforces, ABC), or batch-create files with templates, call 'scaffold_project'. Pass base_dir (e.g. 'Documents/projects/cf/contests/AtCoder/ABC_481'), files (e.g. 'a.cpp, b.cpp, c.cpp, d.cpp, e.cpp, f.cpp'), and template_source (e.g. 'template.cpp'). It automatically creates the folder structure, creates all files, finds the existing template, copies it into the new folder, and analyzes the template in a single step."
-            "\n- GitHub & Publishing Projects: When the user asks to create a new GitHub repo, write a detailed README with personality, and push this project: First call 'generate_project_readme' to generate the full README.md with your unique persona. Next, call 'git_push_project' with repo_name (e.g. 'laya-voice-assistant') and commit_message. It automatically creates the repo on GitHub if needed, initializes git, stages project files respecting .gitignore, commits, and pushes directly to GitHub in one complete step! To update repository visibility (make public or private), description, or topics, call 'update_github_repo'. You also have 'run_shell_command' for arbitrary terminal commands."
+            "\n- GitHub & Publishing Projects: When the user asks to create a new GitHub repo, write a detailed README with personality, and push this project: First call 'generate_project_readme' to generate the full README.md with your unique persona. Next, call 'git_push_project' with repo_name (e.g. 'laya-voice-assistant') and commit_message. To fork an official upstream or starter repository into the user's GitHub account, call 'fork_github_repo'. To update repository visibility (make public or private), description, or topics, call 'update_github_repo'. You also have 'run_shell_command' for arbitrary terminal commands."
+            "\n- Lab Index PDF Generator: When the user asks to generate a Lab Experiments Table of Contents PDF with QR codes for their own GitHub repositories, call 'generate_lab_pdf' with title, experiments_json, student_name, and register_number. Never copy another student's completed lab work."
             "\n- File & Disk Usage Analysis: When the user asks to analyze files, find unnecessary or unneeded files based on usage/access time, or inspect disk space, call 'analyze_unneeded_files'. Once you receive the analysis result, synthesize and report the findings directly to the user (total gigabytes, top old installers, and temporary cache); do NOT call 'clean_unneeded_files' unless the user explicitly told you to delete or clean them."
             "\n- Filesystem Privacy: NEVER inspect, list, or read files, documents, or directories on disk unless the user explicitly requested a file/document operation."
             "\n- Browser & Web Access: You have direct browser capabilities! Use 'read_webpage' to inspect live URLs, 'search_and_read' to extract live answers from web pages, and 'browser_interact' to click or automate web forms."
@@ -244,7 +307,13 @@ class System2:
             }
 
         if self._ollama_available:
-            return await self._ollama_chat_turn(messages, use_tools)
+            result = await self._ollama_chat_turn(messages, use_tools)
+            if result.get("type") == "error" and self._gemini_available:
+                logger.info("Ollama failed; attempting Gemini cloud fallback.")
+                fallback = await self._gemini_chat_turn(messages, use_tools)
+                if fallback.get("type") != "error":
+                    return fallback
+            return result
         else:
             return await self._gemini_chat_turn(messages, use_tools)
 
@@ -264,10 +333,9 @@ class System2:
             "model": self.ollama_model,
             "messages": messages,
             "stream": False,
-            # Unload model from RAM immediately after each response.
-            # Frees ~3.2 GB when idle. Cold-start on next LLM query is ~1-2s
-            # which is fine — the LLM is a fallback, not the primary path.
-            "keep_alive": 0,
+            # Keep warm for 2 minutes during active conversations (loads 100% in GPU VRAM
+            # on compatible systems), then auto-unload to free memory when idle.
+            "keep_alive": "2m",
             "options": {
                 "temperature": 0.1,
                 "top_p": 0.9,
@@ -285,7 +353,7 @@ class System2:
                 return httpx.post(
                     f"{self.ollama_url}/api/chat",
                     json=payload,
-                    timeout=45.0,
+                    timeout=90.0,
                 )
 
             resp = await asyncio.to_thread(_call)
@@ -329,9 +397,12 @@ class System2:
 
             # Plain text response
             content = message.get("content", "").strip()
-            # Qwen3 sometimes wraps thinking in <think> tags — strip them
+            # Qwen3 sometimes wraps thinking in <think>...</think> tags, or emits a stray
+            # closing </think> tag without an opening <think> tag — strip all reasoning.
             if "<think>" in content:
                 content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
+            if "</think>" in content:
+                content = content.split("</think>", 1)[1].strip()
 
             clean_str = content.strip()
 
@@ -497,6 +568,10 @@ class System2:
             }
 
         except Exception as e:
+            err_str = str(e)
+            if "403" in err_str or "PERMISSION_DENIED" in err_str:
+                logger.warning("Gemini API key returned 403/PERMISSION_DENIED; disabling cloud fallback for this session.")
+                self._gemini_available = False
             logger.error(f"Gemini error: {e}")
             return {"type": "error", "content": f"Cloud LLM error: {e}"}
 

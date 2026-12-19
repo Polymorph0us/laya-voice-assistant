@@ -102,8 +102,14 @@ Laya resolves this by borrowing Daniel Kahneman’s dual-process cognitive model
 
 ### 💻 Developer & Workspace Scaffolding
 - **Contest Scaffolding:** One-step creation of competitive programming directories (e.g. `ABC_481`), template discovery, analysis (`solve()` detection, fast I/O), and multi-file generation (`a.cpp` through `f.cpp`).
-- **GitHub Repository Suite:** Create repositories, update repository visibility and metadata, inspect repo lists, safely batch-clean forks, and publish local workspaces.
+- **GitHub Repository Suite:** Create repositories, fork upstream/starter repositories (`fork_github_repo`), update repository visibility and metadata, inspect repo lists, safely batch-clean forks, and publish local workspaces.
+- **Lab Index PDF Generator:** `generate_lab_pdf` builds printable A4 Table of Contents PDFs with clickable GitHub links and crisp vector QR codes for your own experiment repositories.
 - **Shell Runner:** Safe execution of arbitrary terminal commands, tests, and scripts.
+
+### 🌸 Interactive Japan Sakura WebUI
+- **Two Switchable Japanese Themes:** **Yozakura (夜桜)** dark twilight blossom and **Hanami (花見)** warm washi daylight paper.
+- **Live Real-Time Dashboard:** WebSocket-powered chat stream, animated sakura orb reflecting assistant state, drifting petal canvas, CPU/RAM telemetry, tool-call trace pills, and interactive **Approve / Cancel** confirmation cards.
+- **Built-in Panels:** Voice input (Web Speech API) & Edge-TTS playback toggle, live Memory & Timers inspector, searchable Tools catalog, and an interactive **Lab PDF Studio**.
 
 ### 🧹 System & Disk Intelligence
 - **File Usage & Stale File Analysis:** `analyze_unneeded_files` scans Windows temporary files, user Downloads, and large unaccessed files (>20 MB) based on true access and modification timestamps (`max(atime, mtime)`).
@@ -134,18 +140,26 @@ Laya resolves this by borrowing Daniel Kahneman’s dual-process cognitive model
 │   │   ├── app_tools.py        # Windows application launcher & process control
 │   │   ├── disk_analysis_tools.py # Disk usage inspection & unneeded file identification
 │   │   ├── browser_tools.py    # Web scraping, page reading & automation
-│   │   ├── github_tools.py     # GitHub management & project publisher
+│   │   ├── github_tools.py     # GitHub management, forking & project publisher
+│   │   ├── lab_tools.py        # Lab Index PDF generator with vector QR codes
 │   │   ├── media_tools.py      # Spotify API & hardware media keys
 │   │   ├── productivity_tools.py # Reminders, timers & natural datetime parsing
 │   │   ├── scaffold_tools.py   # Contest scaffolding & file generator
 │   │   ├── shell_tools.py      # Terminal command execution
 │   │   └── system_tools.py     # Native WASAPI volume & telemetry
+│   ├── ui/
+│   │   ├── server.py           # FastAPI + WebSocket server for Sakura WebUI
+│   │   ├── tray.py             # System tray presence
+│   │   └── window.py           # Floating transparent orb overlay
 │   └── voice/
 │       ├── listener.py         # Low-latency hotkey listener
 │       ├── stt.py              # Faster-Whisper transcriber
 │       └── tts.py              # Edge-TTS streaming voice output
+├── ui/
+│   ├── index.html              # Floating orb overlay UI
+│   └── sakura.html             # Interactive Japan Sakura WebUI
 └── scripts/
-    └── run.py                  # Main entry point (CLI and Voice modes)
+    └── run.py                  # Main entry point (CLI, Voice, WebUI, App modes)
 ```
 
 ---
@@ -183,16 +197,24 @@ Edit `config/settings.yaml` with your optional API tokens (GitHub Personal Acces
 
 ### 4. Running Laya
 
+**Interactive Sakura WebUI (Browser):**
+```powershell
+python scripts/run.py --webui
+```
+
+**Interactive Sakura Desktop App (Native Window):**
+```powershell
+python scripts/run.py --app
+```
+
 **Interactive Text Mode:**
 ```powershell
-python scripts
-un.py
+python scripts/run.py
 ```
 
 **Full Voice Mode (Push-to-Talk on `Right Ctrl`):**
 ```powershell
-python scripts
-un.py --voice
+python scripts/run.py --voice
 ```
 
 ---

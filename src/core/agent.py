@@ -7,9 +7,10 @@ Input → Laya Decision → Confidence Routing → Permission Check → Tool Exe
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
-from typing import Any
+from typing import Any, Callable
 
 from src.core.confidence import RouteAction, determine_route
 from src.core.decision import DecisionEngine, LayaDecision
@@ -37,7 +38,100 @@ class LayaAgent:
         self._pending_confirmation: dict[str, Any] | None = None
         logger.info("LayaAgent initialized")
 
-    async def process_request(self, user_input: str) -> str:
+    async def _emit(self, on_event: Callable[[dict[str, Any]], Any] | None, payload: dict[str, Any]) -> None:
+        if not on_event:
+            return
+        try:
+            res = on_event(payload)
+            if inspect.isawaitable(res):
+                await res
+        except Exception:
+            pass
+
+    async def confirm_pending(
+        self,
+        approved: bool,
+        on_event: Callable[[dict[str, Any]], Any] | None = None,
+    ) -> str:
+        """Resolve a pending dangerous/confirmation tool call deterministically."""
+        if not self._pending_confirmation:
+            return "There is no pending action to confirm."
+        pending = self._pending_confirmation
+        self._pending_confirmation = None
+        if not approved:
+            log_event(logger, "User cancelled action via confirmation control")
+            await self._emit(on_event, {"type": "state", "state": "idle"})
+            return "Cancelled. I won't perform that action."
+
+        exec_args = dict(pending["arguments"])
+        tool_obj = get_tool(pending["tool_name"])
+        if tool_obj and any(p.name == "confirm" and p.type == "boolean" for p in tool_obj.definition.parameters):
+            exec_args["confirm"] = True
+
+        log_event(logger, f"User confirmed action: {pending['tool_name']}")
+        await self._emit(on_event, {"type": "state", "state": "working"})
+        await self._emit(on_event, {"type": "tool_start", "tool": pending["tool_name"], "arguments": exec_args})
+        result = await execute_tool(pending["tool_name"], exec_args)
+        reply = self._build_response(result)
+        await self._emit(on_event, {
+            "type": "tool_result",
+            "tool": pending["tool_name"],
+            "success": result.success,
+            "message": reply,
+            "data": result.data or {},
+        })
+        self.system2.record_interaction("confirm", reply)
+        return reply
+
+    def get_status_snapshot(self) -> dict[str, Any]:
+        """Return live diagnostic and context snapshot for UI dashboards."""
+        import psutil
+        from src.tools.registry import _TOOLS, ensure_tools_loaded
+        ensure_tools_loaded()
+
+        mem = psutil.virtual_memory()
+        facts: list[dict[str, Any]] = []
+        try:
+            from src.core.memory import memory
+            raw_facts = memory.list_all_facts() if hasattr(memory, "list_all_facts") else []
+            if isinstance(raw_facts, dict):
+                facts = [{"key": k, "value": v} for k, v in raw_facts.items()]
+            elif isinstance(raw_facts, list):
+                facts = raw_facts
+        except Exception:
+            pass
+
+        timers: list[dict[str, Any]] = []
+        try:
+            from src.core.scheduler import scheduler
+            if hasattr(scheduler, "list_active"):
+                timers = scheduler.list_active()
+            elif hasattr(scheduler, "get_pending"):
+                timers = scheduler.get_pending()
+        except Exception:
+            pass
+
+        return {
+            "assistant_name": getattr(self.config.assistant, "name", "Laya"),
+            "llm_available": self.system2.is_available(),
+            "ollama_available": self.system2._ollama_available,
+            "ollama_model": self.system2.ollama_model,
+            "gemini_available": self.system2._gemini_available,
+            "tool_count": len(_TOOLS),
+            "cpu_percent": round(psutil.cpu_percent(interval=None), 1),
+            "ram_percent": round(mem.percent, 1),
+            "ram_used_gb": round(mem.used / (1024 ** 3), 2),
+            "ram_total_gb": round(mem.total / (1024 ** 3), 2),
+            "pending_confirmation": self._pending_confirmation,
+            "facts": facts,
+            "timers": timers,
+        }
+
+    async def process_request(
+        self,
+        user_input: str,
+        on_event: Callable[[dict[str, Any]], Any] | None = None,
+    ) -> str:
         """
         Process a natural language request end-to-end.
         """
@@ -49,17 +143,11 @@ class LayaAgent:
         if self._pending_confirmation:
             # Affirmative confirmation (e.g. "yes", "confirmed you may proceed", "proceed", "go ahead")
             if re.search(r"\b(yes|confirm|confirmed|proceed|go ahead|do it|sure|ok|affirmative|yeah|yup|please do)\b", clean_input):
-                pending = self._pending_confirmation
-                self._pending_confirmation = None
-                log_event(logger, f"User confirmed action: {pending['tool_name']}", request_id=req_id)
-                result = await execute_tool(pending["tool_name"], pending["arguments"])
-                return self._build_response(result)
+                return await self.confirm_pending(True, on_event=on_event)
 
             # Negative cancellation (e.g. "no", "cancel", "abort", "don't", "stop")
             if re.search(r"\b(no|cancel|stop|abort|don't|dont|nevermind|nope|wait)\b", clean_input) and not re.search(r"\b(delete|cleanup|remove)\b", clean_input):
-                self._pending_confirmation = None
-                log_event(logger, "User cancelled action", request_id=req_id)
-                return "Cancelled. I won't perform that action."
+                return await self.confirm_pending(False, on_event=on_event)
 
         # ── Pre-processing: compound command detection ───────────────────────
         # e.g. "open brave and go to reddit" → open_website("reddit.com")
@@ -68,13 +156,18 @@ class LayaAgent:
         if compound:
             results = []
             for sub_input in compound:
-                resp = await self._execute_single(sub_input, req_id)
+                resp = await self._execute_single(sub_input, req_id, on_event=on_event)
                 results.append(resp)
             return " | ".join(results)
 
-        return await self._execute_single(user_input, req_id)
+        return await self._execute_single(user_input, req_id, on_event=on_event)
 
-    async def _execute_single(self, user_input: str, req_id: str = "") -> str:
+    async def _execute_single(
+        self,
+        user_input: str,
+        req_id: str = "",
+        on_event: Callable[[dict[str, Any]], Any] | None = None,
+    ) -> str:
         """Run a single (non-compound) request through the full pipeline."""
         
         # ── Pre-processing: intercept simple greetings & identity ─────────────
@@ -85,11 +178,11 @@ class LayaAgent:
         if re.fullmatch(r"(what is ur name|what is your name|who are you|what are you)( laya)?(\?)?", clean_input):
             return "I am Laya, your personal AI assistant!"
             
-        if re.fullmatch(r"(how are you|how are you doing|hows it going)( laya)?(\?)?", clean_input):
+        if re.fullmatch(r"(how are you|how are you doing|how you doing|hows it going|how's it going|what's up|whats up)( laya)?(\?)?", clean_input):
             return "I'm doing great! How can I help you today?"
             
         if re.fullmatch(r"(what can you do|help)( laya)?(\?)?", clean_input):
-            return "I can open apps, search the web, play music on Spotify, check the time, set timers, and control system volume. What would you like to do?"
+            return "I can open apps, search the web, play music on Spotify, check the time, set timers, control volume, analyze disk usage, manage GitHub repos, and generate QR-coded Lab Index PDFs. What would you like to do?"
 
         # ── Pre-processing: System 1 (Fast Path) ──────────────────────────────
         # Instant execution (< 5ms) for unambiguous actions without waiting for LLM
@@ -97,11 +190,23 @@ class LayaAgent:
         if fast:
             tool_name, arguments = fast
             logger.info(f"Fast path triggered: {tool_name} with {arguments}")
+            await self._emit(on_event, {"type": "state", "state": "working"})
+            await self._emit(on_event, {"type": "tool_start", "tool": tool_name, "arguments": arguments})
             result = await execute_tool(tool_name, arguments)
-            return self._build_response(result)
+            reply = self._build_response(result)
+            await self._emit(on_event, {
+                "type": "tool_result",
+                "tool": tool_name,
+                "success": result.success,
+                "message": reply,
+                "data": result.data or {},
+            })
+            self.system2.record_interaction(user_input, reply)
+            return reply
 
         # 1. System 2 (LLM: Ollama local / Gemini fallback) ReAct Multi-Step Loop
         if self.system2.is_available():
+            await self._emit(on_event, {"type": "state", "state": "thinking"})
             messages = [
                 {"role": "system", "content": self.system2.get_system_prompt()},
                 *self.system2.history[-6:],
@@ -178,14 +283,30 @@ class LayaAgent:
                                 "arguments": arguments,
                             }
                             args_display = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
-                            return (
+                            confirm_msg = (
                                 f"[Confirm] Shall I {tool_name.replace('_', ' ')}({args_display})? "
                                 "Please reply 'yes' to proceed or 'no' to cancel."
                             )
+                            await self._emit(on_event, {
+                                "type": "confirm_required",
+                                "tool": tool_name,
+                                "arguments": arguments,
+                                "message": confirm_msg,
+                            })
+                            return confirm_msg
 
                         # Execute tool
+                        await self._emit(on_event, {"type": "state", "state": "working"})
+                        await self._emit(on_event, {"type": "tool_start", "tool": tool_name, "arguments": arguments})
                         result = await execute_tool(tool_name, arguments)
                         tool_output = result.message or ("Success" if result.success else f"Error: {result.error}")
+                        await self._emit(on_event, {
+                            "type": "tool_result",
+                            "tool": tool_name,
+                            "success": result.success,
+                            "message": tool_output,
+                            "data": result.data or {},
+                        })
 
                         messages.append({
                             "role": "assistant",
@@ -197,6 +318,7 @@ class LayaAgent:
                         })
 
                     # Observations recorded, continue loop so LLM synthesizes or performs next step
+                    await self._emit(on_event, {"type": "state", "state": "thinking"})
                     continue
 
                 if response["type"] == "error":
@@ -490,9 +612,9 @@ class LayaAgent:
         m = re.match(r"play\s+(?P<query>.{2,})", cmd)
         if m:
             query = m.group("query").strip()
-            # Avoid catching "play " as music if it's clearly an app
+            # Avoid catching "play " as music if it's clearly an app (exact/installed match only)
             from src.tools.app_tools import _resolve_app
-            if _resolve_app(query) is None:
+            if _resolve_app(query, allow_fuzzy=False) is None:
                 return "play_music", {"query": query}
 
         # ── 2. Volume controls ─────────────────────────────────────────────────

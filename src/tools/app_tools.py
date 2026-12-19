@@ -142,20 +142,22 @@ def _find_windows_app(name: str) -> str | None:
     except Exception:
         pass
 
-    # 3. LocalAppData programs directory (e.g. Discord, Slack, etc.)
+    # 3. LocalAppData programs directory (only match the requested app name!)
     local_app = Path(os.environ.get("LOCALAPPDATA", ""))
-    for candidate in [
-        local_app / "Discord" / "Discord.exe",
+    candidates = [
         local_app / name_clean / f"{name_clean}.exe",
         local_app / "Programs" / name_clean / f"{name_clean}.exe",
-    ]:
+    ]
+    if "discord" in name_clean:
+        candidates.insert(0, local_app / "Discord" / "Discord.exe")
+    for candidate in candidates:
         if candidate.exists():
             return str(candidate)
 
     return None
 
 
-def _resolve_app(app_name: str) -> list[str] | str | None:
+def _resolve_app(app_name: str, allow_fuzzy: bool = True) -> list[str] | str | None:
     """
     Resolve an application name to a launch command or file path.
 
@@ -192,9 +194,10 @@ def _resolve_app(app_name: str) -> list[str] | str | None:
         return [key]
 
     # 3. Fuzzy match against aliases (e.g. handles typos like "dicord" -> "discord")
-    matches = difflib.get_close_matches(key, _APP_ALIASES.keys(), n=1, cutoff=0.6)
-    if matches:
-        return _APP_ALIASES[matches[0]].get(system)
+    if allow_fuzzy:
+        matches = difflib.get_close_matches(key, _APP_ALIASES.keys(), n=1, cutoff=0.78)
+        if matches:
+            return _APP_ALIASES[matches[0]].get(system)
 
     return None
 

@@ -136,8 +136,17 @@ def main():
 
     parser = argparse.ArgumentParser(description="Run Laya Assistant")
     parser.add_argument("--voice", action="store_true", help="Enable Push-to-Talk voice mode")
-    parser.add_argument("--ui", action="store_true", help="Enable the Desktop UI overlay")
+    parser.add_argument("--ui", action="store_true", help="Enable the floating Desktop Orb overlay")
+    parser.add_argument("--webui", action="store_true", help="Launch the interactive Japan Sakura WebUI in your browser")
+    parser.add_argument("--app", action="store_true", help="Launch the interactive Japan Sakura WebUI as a native desktop app window")
+    parser.add_argument("--port", type=int, default=8765, help="Port for the Sakura WebUI server (default: 8765)")
     args = parser.parse_args()
+
+    # Interactive Japan Sakura WebUI / Native App mode
+    if args.webui or args.app:
+        from src.ui.server import run_webui
+        run_webui(host="127.0.0.1", port=args.port, open_browser=args.webui, native_app=args.app)
+        return
 
     # Start System Tray presence (escape hatch & settings access)
     tray = start_tray_icon()

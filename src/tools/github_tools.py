@@ -349,6 +349,141 @@ def update_github_repo(
 
 
 @register(
+    name="fork_github_repo",
+    description="Fork an official upstream or starter GitHub repository into your own GitHub account, with optional local cloning.",
+    permission=PermissionLevel.SAFE,
+    category="developer",
+    parameters=[
+        ToolParameter(
+            name="source_repo",
+            type="string",
+            description="Source GitHub repository as 'owner/repo' or full URL (e.g. 'https://github.com/owner/repo')",
+        ),
+        ToolParameter(
+            name="new_name",
+            type="string",
+            description="Optional custom name for the forked repository in your account",
+            required=False,
+            default="",
+        ),
+        ToolParameter(
+            name="clone_to",
+            type="string",
+            description="Optional local folder path to clone the forked repository into after forking",
+            required=False,
+            default="",
+        ),
+    ],
+)
+def fork_github_repo(
+    source_repo: str,
+    new_name: str = "",
+    clone_to: str = "",
+    **kwargs: Any,
+) -> ToolResult:
+    """Fork a GitHub repository into the authenticated user's account."""
+    import re
+    import subprocess
+    from pathlib import Path
+
+    token, username = _get_github_auth()
+    if not token:
+        return ToolResult(
+            success=False,
+            error="Missing GITHUB_TOKEN",
+            message="To fork GitHub repositories, please add your GitHub token to config/settings.yaml.",
+        )
+
+    cleaned = source_repo.strip().rstrip("/")
+    cleaned = re.sub(r"\.git$", "", cleaned)
+    m = re.search(r"github\.com[:/]([^/\s]+)/([^/\s]+)", cleaned, re.IGNORECASE)
+    if m:
+        owner, repo = m.group(1), m.group(2)
+    elif "/" in cleaned:
+        parts = [p for p in cleaned.split("/") if p]
+        if len(parts) != 2:
+            return ToolResult(
+                success=False,
+                error="Invalid repo format",
+                message=f"Expected 'owner/repo' or a GitHub URL, got '{source_repo}'.",
+            )
+        owner, repo = parts
+    else:
+        return ToolResult(
+            success=False,
+            error="Invalid repo format",
+            message=f"Expected 'owner/repo' or a GitHub URL, got '{source_repo}'.",
+        )
+
+    headers = _get_github_headers(token)
+    payload: dict[str, Any] = {}
+    if new_name.strip():
+        payload["name"] = new_name.strip()
+
+    try:
+        resp = httpx.post(
+            f"https://api.github.com/repos/{owner}/{repo}/forks",
+            headers=headers,
+            json=payload,
+            timeout=20.0,
+        )
+        if resp.status_code not in (200, 201, 202):
+            return ToolResult(
+                success=False,
+                error=f"HTTP {resp.status_code}",
+                message=f"Failed to fork '{owner}/{repo}': {resp.text[:160]}",
+            )
+
+        data = resp.json()
+        fork_url = data.get("html_url", f"https://github.com/{username or 'me'}/{new_name or repo}")
+        clone_url = data.get("clone_url", f"{fork_url}.git")
+        full_name = data.get("full_name", f"{username}/{new_name or repo}")
+        cloned_path = ""
+
+        if clone_to.strip():
+            target_dir = Path(clone_to.strip()).expanduser()
+            target_dir.mkdir(parents=True, exist_ok=True)
+            dest = target_dir / (new_name.strip() or repo)
+            if not dest.exists():
+                res = subprocess.run(
+                    ["git", "clone", clone_url, str(dest)],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                if res.returncode == 0:
+                    cloned_path = str(dest)
+                else:
+                    return ToolResult(
+                        success=True,
+                        message=f"Forked '{owner}/{repo}' to {fork_url}, but cloning failed: {res.stderr.strip()[:120]}",
+                        data={"fork_url": fork_url, "full_name": full_name, "upstream": f"{owner}/{repo}"},
+                    )
+            else:
+                cloned_path = str(dest)
+
+        msg = f"Forked '{owner}/{repo}' to your GitHub account: {fork_url}"
+        if cloned_path:
+            msg += f" and cloned to {cloned_path}."
+        else:
+            msg += "."
+
+        return ToolResult(
+            success=True,
+            message=msg,
+            data={
+                "fork_url": fork_url,
+                "clone_url": clone_url,
+                "full_name": full_name,
+                "upstream": f"{owner}/{repo}",
+                "cloned_path": cloned_path,
+            },
+        )
+    except Exception as e:
+        return ToolResult(success=False, error=str(e), message=f"Error forking '{owner}/{repo}': {e}")
+
+
+@register(
     name="cleanup_forked_repos",
     description="Batch delete forked repositories on GitHub with exclusion support. Safeguarded with preview/confirmation.",
     permission=PermissionLevel.DANGEROUS,

@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="yozakura">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Laya — 桜 Voice Assistant</title>
+<style>
+  :root,
+  [data-theme="yozakura"] {
+    --bg-0: #100c18;
+    --bg-1: #181225;
+    --bg-2: #241932;
+    --panel: rgba(31, 22, 43, 0.72);
+    --panel-strong: rgba(39, 27, 52, 0.88);
+    --panel-soft: rgba(255, 198, 214, 0.06);
+    --border: rgba(255, 183, 197, 0.16);
+    --border-strong: rgba(255, 183, 197, 0.34);
+    --text: #fbf1f4;
+    --text-dim: rgba(247, 227, 234, 0.68);
+    --text-mute: rgba(247, 227, 234, 0.44);
+    --sakura: #ffb7c5;
+    --sakura-deep: #f47295;
+    --sakura-glow: rgba(255, 150, 178, 0.32);
+    --gold: #f5c98b;
+    --mint: #89dfbe;
+    --vermilion: #e05a47;
+    --user-bg: linear-gradient(135deg, rgba(244, 114, 149, 0.28), rgba(145, 76, 136, 0.34));
+    --bot-bg: rgba(255, 240, 245, 0.065);
+    --shadow: 0 20px 55px rgba(4, 2, 10, 0.55);
+    --scroll-thumb: rgba(255, 183, 197, 0.22);
+    --radial-1: rgba(244, 114, 149, 0.18);
+    --radial-2: rgba(245, 201, 139, 0.10);
+    --radial-3: rgba(124, 92, 178, 0.16);
+  }
+
+  [data-theme="hanami"] {
+    --bg-0: #fdf5ef;
+    --bg-1: #f9ebf0;
+    --bg-2: #f4dde6;
+    --panel: rgba(255, 250, 247, 0.78);
+    --panel-strong: rgba(255, 252, 250, 0.92);
+    --panel-soft: rgba(207, 78, 116, 0.07);
+    --border: rgba(140, 74, 98, 0.16);
+    --border-strong: rgba(186, 70, 106, 0.34);
+    --text: #2c1e26;
+    --text-dim: rgba(64, 41, 54, 0.72);
+    --text-mute: rgba(64, 41, 54, 0.48);
+    --sakura: #d6557b;
+    --sakura-deep: #b83b62;
+    --sakura-glow: rgba(214, 85, 123, 0.22);
+    --gold: #b87c2f;
+    --mint: #1d8a68;
+    --vermilion: #c44536;
+    --user-bg: linear-gradient(135deg, #d85a7f, #b5456c);
+    --bot-bg: rgba(255, 255, 255, 0.82);
+    --shadow: 0 18px 46px rgba(105, 48, 72, 0.14);
+    --scroll-thumb: rgba(190, 88, 122, 0.26);
+    --radial-1: rgba(255, 170, 195, 0.35);
+    --radial-2: rgba(245, 206, 152, 0.28);
+    --radial-3: rgba(232, 192, 224, 0.25);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    color: var(--text);
+    font-family: "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(900px 600px at 14% 8%, var(--radial-1), transparent 60%),
+      radial-gradient(750px 550px at 88% 12%, var(--radial-2), transparent 58%),
+      radial-gradient(850px 650px at 50% 96%, var(--radial-3), transparent 62%),
+      linear-gradient(160deg, var(--bg-0), var(--bg-1) 52%, var(--bg-2));
+    overflow: hidden;
+  }
+
+  /* Falling sakura petals canvas */
+  #petals {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Subtle shoji lattice accent along top */
+  .shoji-accent {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--sakura), var(--gold), var(--sakura), transparent);
+    opacity: 0.72;
+    z-index: 20;
+  }
+
+  .app {
+    position: relative;
+    z-index: 2;
+    height: 100vh;
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr) 320px;
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .glass {
+    background: var(--panel);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+  }
+
+  /* Custom scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 99px; }
+
+  /* ── LEFT SIDEBAR ───────────────────────────────────────────── */
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .hanko {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: var(--vermilion);
+    color: #fff8f2;
+    display: grid;
+    place-items: center;
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 21px;
+    font-weight: 700;
+    box-shadow: 0 6px 20px rgba(196, 69, 54, 0.38);
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+  }
+
+  .brand-title {
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .orb-card {
+    position: relative;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #orb {
+    width: 170px;
+    height: 170px;
+    display: block;
+    cursor: pointer;
+  }
+
+  .state-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--panel-strong);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--text);
+  }
+
+  .state-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sakura);
+    box-shadow: 0 0 10px var(--sakura);
+    transition: background 0.25s, box-shadow 0.25s;
+  }
+  .state-dot.thinking { background: #c09eff; box-shadow: 0 0 12px #c09eff; }
+  .state-dot.working  { background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+  .state-dot.listening { background: #7dd8f7; box-shadow: 0 0 12px #7dd8f7; }
+  .state-dot.speaking { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
+  .state-dot.confirm  { background: var(--vermilion); box-shadow: 0 0 12px var(--vermilion); }
+  .state-dot.error    { background: #ff5c6c; box-shadow: 0 0 12px #ff5c6c; }
+
+  .section-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+    margin: 2px 2px 4px;
+  }
+
+  .quick-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  .chip-btn {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--text);
+    border-radius: 12px;
+    padding: 9px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.16s ease, border-color 0.2s, background 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chip-btn:hover {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+    background: rgba(255, 183, 197, 0.13);
+  }
+
+  .telemetry {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 12px;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+  }
+
+  .meter-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    margin-bottom: 4px;
+  }
+  .meter-bar {
+    height: 6px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+  }
+  [data-theme="hanami"] .meter-bar { background: rgba(140, 74, 98, 0.13); }
+  .meter-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--sakura-deep), var(--sakura), var(--gold));
+    transition: width 0.5s ease;
+  }
+
+  .toggles {
+    margin-top: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  .toggle-btn {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--text-dim);
+    border-radius: 11px;
+    padding: 8px 9px;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .toggle-btn.active {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: rgba(255, 183, 197, 0.16);
+  }
+
+  /* ── CENTER CHAT ────────────────────────────────────────────── */
+  .main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .topbar-title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .topbar-title h1 {
+    margin: 0;
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 19px;
+    font-weight: 700;
+  }
+  .topbar-jp {
+    font-size: 12px;
+    color: var(--sakura);
+    letter-spacing: 0.14em;
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .icon-btn {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 6px 11px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .icon-btn:hover {
+    border-color: var(--border-strong);
+    background: rgba(255, 183, 197, 0.14);
+  }
+
+  .conn-badge {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--mint);
+    background: rgba(137, 223, 190, 0.08);
+  }
+  .conn-badge.offline {
+    color: #ff8090;
+    background: rgba(255, 92, 108, 0.10);
+  }
+
+  .messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .welcome {
+    margin: auto;
+    max-width: 520px;
+    text-align: center;
+    padding: 28px 24px;
+    border-radius: 22px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+  }
+  .welcome-kanji {
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 40px;
+    color: var(--sakura);
+    line-height: 1;
+    text-shadow: 0 0 28px var(--sakura-glow);
+  }
+  .welcome h2 {
+    margin: 12px 0 6px;
+    font-family: "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .welcome p {
+    margin: 0 0 18px;
+    font-size: 13.5px;
+    color: var(--text-dim);
+    line-height: 1.55;
+  }
+  .prompt-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .prompt-pill {
+    border: 1px solid var(--border);
+    background: var(--panel-strong);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.18s;
+  }
+  .prompt-pill:hover {
+    border-color: var(--sakura);
+    transform: translateY(-1px);
+  }
+
+  .msg-row {
+    display: flex;
+    flex-direction: column;
+    max-width: 82%;
+    animation: fadeUp 0.24s ease;
+  }
+  .msg-row.user { align-self: flex-end; align-items: flex-end; }
+  .msg-row.bot  { align-self: flex-start; align-items: flex-start; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .bubble {
+    padding: 12px 16px;
+    border-radius: 18px;
+    font-size: 14px;
+    line-height: 1.58;
+    border: 1px solid var(--border);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .msg-row.user .bubble {
+    background: var(--user-bg);
+    border-color: var(--border-strong);
+    border-bottom-right-radius: 5px;
+  }
+  [data-theme="hanami"] .msg-row.user .bubble { color: #fffaf8; border-color: transparent; }
+  .msg-row.bot .bubble {
+    background: var(--bot-bg);
+    border-bottom-left-radius: 5px;
+  }
+
+  .msg-meta {
+    font-size: 10.5px;
+    color: var(--text-mute);
+    margin: 4px 6px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tool-trace {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .tool-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(137, 223, 190, 0.08);
+    color: var(--mint);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .tool-chip.fail {
+    color: #ff8090;
+    background: rgba(255, 92, 108, 0.10);
+  }
+
+  .confirm-card {
+    margin-top: 8px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(224, 90, 71, 0.45);
+    background: rgba(224, 90, 71, 0.11);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 440px;
+  }
+  .confirm-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .confirm-actions { display: flex; gap: 8px; }
+  .btn-primary, .btn-danger, .btn-ghost {
+    border-radius: 10px;
+    padding: 7px 14px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: transform 0.15s, opacity 0.2s;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--sakura-deep), var(--sakura));
+    color: #1f0e16;
+  }
+  [data-theme="hanami"] .btn-primary { color: #fffaf8; }
+  .btn-danger {
+    background: var(--vermilion);
+    color: #fff8f2;
+  }
+  .btn-ghost {
+    background: transparent;
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+  .btn-primary:hover, .btn-danger:hover, .btn-ghost:hover { transform: translateY(-1px); }
+
+  /* Live working indicator */
+  .live-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 20px;
+    font-size: 12px;
+    color: var(--sakura);
+    border-top: 1px solid var(--border);
+    background: var(--panel-soft);
+  }
+  .live-bar.show { display: flex; }
+
+  /* Composer */
+  .composer-wrap {
+    padding: 14px 18px 18px;
+    border-top: 1px solid var(--border);
+  }
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 9px;
+    padding: 9px 10px 9px 14px;
+    border-radius: 18px;
+    border: 1px solid var(--border-strong);
+    background: var(--panel-strong);
+    transition: box-shadow 0.2s, border-color 0.2s;
+  }
+  .composer:focus-within {
+    border-color: var(--sakura);
+    box-shadow: 0 0 0 3px var(--sakura-glow);
+  }
+  .composer textarea {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    resize: none;
+    max-height: 110px;
+    min-height: 24px;
+    line-height: 1.45;
+    outline: none;
+    padding: 4px 0;
+  }
+  .composer textarea::placeholder { color: var(--text-mute); }
+
+  .round-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    color: var(--text);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    flex-shrink: 0;
+    transition: all 0.18s;
+  }
+  .round-btn:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+  .round-btn.mic-on {
+    background: rgba(125, 216, 247, 0.24);
+    border-color: #7dd8f7;
+    box-shadow: 0 0 16px rgba(125, 216, 247, 0.45);
+  }
+  .round-btn.send {
+    background: linear-gradient(135deg, var(--sakura-deep), var(--sakura));
+    color: #1f0e16;
+    border: 0;
+    font-weight: 700;
+  }
+  [data-theme="hanami"] .round-btn.send { color: #fffaf8; }
+
+  /* ── RIGHT INSPECTOR ────────────────────────────────────────── */
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-dim);
+    border-radius: 10px;
+    padding: 7px 6px;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s;
+  }
+  .tab-btn.active {
+    background: rgba(255, 183, 197, 0.16);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
+
+  .tab-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .tab-body.active { display: flex; }
+
+  .card {
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+    border-radius: 14px;
+    padding: 11px 12px;
+  }
+  .card h4 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    color: var(--sakura);
+    letter-spacing: 0.04em;
+  }
+  .empty {
+    font-size: 12px;
+    color: var(--text-mute);
+    line-height: 1.5;
+  }
+
+  .kv-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255, 183, 197, 0.09);
+    font-size: 12px;
+  }
+  .kv-item:last-child { border-bottom: 0; }
+  .kv-key { color: var(--gold); font-weight: 600; }
+  .kv-val { color: var(--text-dim); text-align: right; word-break: break-word; }
+
+  /* Tools list */
+  .tool-item {
+    padding: 9px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--panel-soft);
+  }
+  .tool-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  .tool-name {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .perm-badge {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--mint);
+  }
+  .perm-badge.dangerous { color: #ff8090; border-color: rgba(255, 92, 108, 0.4); }
+  .perm-badge.confirmation { color: var(--gold); border-color: rgba(245, 201, 139, 0.4); }
+  .tool-desc {
+    font-size: 11.2px;
+    color: var(--text-dim);
+    margin-top: 4px;
+    line-height: 1.4;
+  }
+
+  /* Lab PDF Studio form */
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .field label {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+  .field input, .field textarea {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: var(--panel-strong);
+    color: var(--text);
+    border-radius: 10px;
+    padding: 7px 9px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--sakura); }
+
+  .exp-row {
+    border: 1px solid var(--border);
+    background: rgba(0, 0, 0, 0.12);
+    border-radius: 12px;
+    padding: 9px;
+    margin-bottom: 8px;
+  }
+  [data-theme="hanami"] .exp-row { background: rgba(255, 255, 255, 0.55); }
+  .exp-grid {
+    display: grid;
+    grid-template-columns: 52px 1fr auto;
+    gap: 6px;
+    margin-bottom: 6px;
+    align-items: center;
+  }
+  .mini-del {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-mute);
+    border-radius: 8px;
+    width: 26px;
+    height: 26px;
+    cursor: pointer;
+  }
+  .mini-del:hover { color: #ff8090; border-color: rgba(255, 92, 108, 0.45); }
+  .pdf-status {
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 9px 10px;
+    border-radius: 11px;
+    background: rgba(137, 223, 190, 0.10);
+    border: 1px solid rgba(137, 223, 190, 0.30);
+    color: var(--mint);
+    display: none;
+  }
+  .pdf-status a { color: var(--sakura); font-weight: 600; }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 240px minmax(0, 1fr); }
+    .inspector { display: none; }
+  }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; padding: 10px; }
+    .sidebar { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="petals"></canvas>
+<div class="shoji-accent"></div>
+
+<div class="app">
+  <!-- LEFT SIDEBAR -->
+  <aside class="sidebar glass">
+    <div class="brand">
+      <div class="hanko">桜</div>
+      <div>
+        <div class="brand-title">Laya</div>
+        <div class="brand-sub">Sakura AI Console</div>
+      </div>
+    </div>
+
+    <div class="orb-card">
+      <canvas id="orb" width="340" height="340" title="Click to toggle voice input"></canvas>
+      <div class="state-pill">
+        <span class="state-dot" id="stateDot"></span>
+        <span id="stateText">Standing by</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Quick Actions</div>
+      <div class="quick-grid">
+        <button class="chip-btn" data-prompt="What time is it?">🕒 Time</button>
+        <button class="chip-btn" data-prompt="Show my system info">💻 System</button>
+        <button class="chip-btn" data-prompt="Analyze unneeded files on my PC">🧹 Disk Scan</button>
+        <button class="chip-btn" data-prompt="List my active timers">⏱ Timers</button>
+        <button class="chip-btn" data-prompt="List my GitHub repos">🐙 GitHub</button>
+        <button class="chip-btn" data-prompt="What do you remember about me?">🧠 Memory</button>
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div class="section-label" style="margin:0">System Pulse</div>
+      <div>
+        <div class="meter-row"><span>CPU</span><span id="cpuVal">--%</span></div>
+        <div class="meter-bar"><div class="meter-fill" id="cpuBar" style="width:0%"></div></div>
+      </div>
+      <div>
+        <div class="meter-row"><span>RAM</span><span id="ramVal">-- / -- GB</span></div>
+        <div class="meter-bar"><div class="meter-fill" id="ramBar" style="width:0%"></div></div>
+      </div>
+      <div class="meter-row" style="margin:2px 0 0">
+        <span>Brain</span>
+        <span id="llmVal" style="color:var(--sakura);font-weight:600">Connecting...</span>
+      </div>
+      <div class="meter-row" style="margin:0">
+        <span>Tools Loaded</span>
+        <span id="toolCount">--</span>
+      </div>
+    </div>
+
+    <div class="toggles">
+      <button class="toggle-btn active" id="petalToggle">🌸 Petals On</button>
+      <button class="toggle-btn" id="themeToggle">☀ Hanami</button>
+      <button class="toggle-btn" id="ttsToggle">🔇 Voice Off</button>
+      <button class="toggle-btn" id="clearChatBtn">↺ Clear Chat</button>
+    </div>
+  </aside>
+
+  <!-- CENTER STAGE -->
+  <main class="main glass">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>Laya Assistant</h1>
+        <span class="topbar-jp">春風・対話</span>
+      </div>
+      <div class="topbar-actions">
+        <span class="conn-badge" id="connBadge">● Connected</span>
+        <button class="icon-btn" id="refreshBtn" title="Refresh status">↻ Refresh</button>
+      </div>
+    </header>
+
+    <section class="messages" id="messages">
+      <div class="welcome" id="welcomeCard">
+        <div class="welcome-kanji">桜</div>
+        <h2>Konnichiwa. I'm Laya.</h2>
+        <p>Your local dual-brain desktop assistant — instant System 1 reflexes paired with Ollama reasoning, GitHub automation, disk intelligence, and QR-coded Lab PDF tools.</p>
+        <div class="prompt-pills">
+          <button class="prompt-pill" data-prompt="Play relaxing lofi music">🎵 Play lofi music</button>
+          <button class="prompt-pill" data-prompt="What's the weather today?">🌦 Weather</button>
+          <button class="prompt-pill" data-prompt="Analyze unneeded files on my PC">🧹 Scan unneeded files</button>
+          <button class="prompt-pill" data-prompt="In one sentence, explain a binary search tree">📚 Explain BST</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="live-bar" id="liveBar">
+      <span class="state-dot thinking"></span>
+      <span id="liveText">Thinking...</span>
+    </div>
+
+    <div class="composer-wrap">
+      <div class="composer">
+        <textarea id="input" rows="1" placeholder="Speak or type to Laya... (Enter to send, Shift+Enter for newline)"></textarea>
+        <button class="round-btn" id="micBtn" title="Voice input (Browser Speech)">🎙</button>
+        <button class="round-btn send" id="sendBtn" title="Send">➤</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- RIGHT INSPECTOR -->
+  <aside class="inspector glass">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="overview">Memory</button>
+      <button class="tab-btn" data-tab="lab">Lab PDF</button>
+      <button class="tab-btn" data-tab="tools">Tools</button>
+    </div>
+
+    <!-- Memory & Timers Tab -->
+    <div class="tab-body active" id="tab-overview">
+      <div class="card">
+        <h4>⏳ Active Timers &amp; Reminders</h4>
+        <div id="timersList" class="empty">No active timers right now.</div>
+      </div>
+      <div class="card">
+        <h4>🧠 Remembered Facts</h4>
+        <div id="factsList" class="empty">No facts saved yet. Try "Remember that my name is ...".</div>
+      </div>
+      <div class="card">
+        <h4>💡 Voice Tip</h4>
+        <div class="empty">Click the sakura orb or the 🎙 button to dictate commands directly. Dangerous actions always pause with Approve / Cancel buttons.</div>
+      </div>
+    </div>
+
+    <!-- Lab PDF Studio Tab -->
+    <div class="tab-body" id="tab-lab">
+      <div class="card">
+        <h4>📄 Lab Index PDF Studio</h4>
+        <p class="empty" style="margin:0 0 10px">Generate a printable Table of Contents PDF with clickable links and vector QR codes for <strong>your own</strong> GitHub repos.</p>
+        <div class="field">
+          <label>Course / Document Title</label>
+          <input id="pdfTitle" value="19AI408 - Data Structures" />
+        </div>
+        <div class="field">
+          <label>Your Name</label>
+          <input id="pdfName" placeholder="Your full name" />
+        </div>
+        <div class="field">
+          <label>Register Number</label>
+          <input id="pdfReg" placeholder="e.g. 212224XXXXXX" />
+        </div>
+      </div>
+
+      <div id="expRows"></div>
+
+      <div style="display:flex;gap:7px">
+        <button class="btn-ghost" id="addExpBtn" style="flex:1">+ Add Row</button>
+        <button class="btn-primary" id="genPdfBtn" style="flex:1">Generate PDF</button>
+      </div>
+      <div class="pdf-status" id="pdfStatus"></div>
+    </div>
+
+    <!-- Tools Catalog Tab -->
+    <div class="tab-body" id="tab-tools">
+      <div class="field">
+        <input id="toolFilter" placeholder="Filter tools..." />
+      </div>
+      <div id="toolsList" style="display:flex;flex-direction:column;gap:7px"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  // ── Theme & Visual Preferences ─────────────────────────────────────────
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('themeToggle');
+  const petalBtn = document.getElementById('petalToggle');
+  const ttsBtn = document.getElementById('ttsToggle');
+
+  let petalsEnabled = true;
+  let ttsEnabled = false;
+  let orbState = 'idle';
+
+  function applyTheme(t) {
+    root.setAttribute('data-theme', t);
+    localStorage.setItem('laya_theme', t);
+    themeBtn.textContent = t === 'yozakura' ? '☀ Hanami' : '🌙 Yozakura';
+  }
+  applyTheme(localStorage.getItem('laya_theme') || 'yozakura');
+  themeBtn.addEventListener('click', () => {
+    applyTheme(root.getAttribute('data-theme') === 'yozakura' ? 'hanami' : 'yozakura');
+  });
+  petalBtn.addEventListener('click', () => {
+    petalsEnabled = !petalsEnabled;
+    petalBtn.classList.toggle('active', petalsEnabled);
+    petalBtn.textContent = petalsEnabled ? '🌸 Petals On' : '🌸 Petals Off';
+  });
+  ttsBtn.addEventListener('click', () => {
+    ttsEnabled = !ttsEnabled;
+    ttsBtn.classList.toggle('active', ttsEnabled);
+    ttsBtn.textContent = ttsEnabled ? '🔊 Voice On' : '🔇 Voice Off';
+  });
+
+  // ── Falling Sakura Petals Canvas ───────────────────────────────────────
+  const pCanvas = document.getElementById('petals');
+  const pCtx = pCanvas.getContext('2d');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let PW = 0, PH = 0;
+  function resizePetals() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    PW = innerWidth; PH = innerHeight;
+    pCanvas.width = PW * dpr; pCanvas.height = PH * dpr;
+    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizePetals();
+  addEventListener('resize', resizePetals);
+
+  const petals = Array.from({ length: reduceMotion ? 10 : 28 }, () => ({
+    x: Math.random() * innerWidth,
+    y: Math.random() * innerHeight,
+    s: 5 + Math.random() * 7,
+    vy: 0.45 + Math.random() * 0.8,
+    vx: 0.25 + Math.random() * 0.55,
+    ang: Math.random() * Math.PI * 2,
+    spin: (Math.random() - 0.5) * 0.025,
+    sway: Math.random() * Math.PI * 2,
+    alpha: 0.26 + Math.random() * 0.34,
+  }));
+
+  function drawPetals(t) {
+    pCtx.clearRect(0, 0, PW, PH);
+    if (petalsEnabled) {
+      const dark = root.getAttribute('data-theme') === 'yozakura';
+      for (const p of petals) {
+        p.sway += 0.014;
+        p.x += p.vx + Math.sin(p.sway) * 0.45;
+        p.y += p.vy;
+        p.ang += p.spin;
+        if (p.y > PH + 20) { p.y = -20; p.x = Math.random() * PW; }
+        if (p.x > PW + 20) { p.x = -20; }
+        pCtx.save();
+        pCtx.translate(p.x, p.y);
+        pCtx.rotate(p.ang);
+        pCtx.globalAlpha = p.alpha;
+        const g = pCtx.createRadialGradient(0, -p.s * 0.3, 0.5, 0, 0, p.s);
+        if (dark) {
+          g.addColorStop(0, '#ffd8e1');
+          g.addColorStop(1, '#f48aa8');
+        } else {
+          g.addColorStop(0, '#ffc4d4');
+          g.addColorStop(1, '#e17395');
+        }
+        pCtx.fillStyle = g;
+        pCtx.beginPath();
+        pCtx.moveTo(0, -p.s);
+        pCtx.bezierCurveTo(p.s * 0.85, -p.s * 0.55, p.s * 0.72, p.s * 0.65, 0, p.s);
+        pCtx.bezierCurveTo(-p.s * 0.72, p.s * 0.65, -p.s * 0.85, -p.s * 0.55, 0, -p.s);
+        pCtx.fill();
+        pCtx.restore();
+      }
+    }
+    requestAnimationFrame(drawPetals);
+  }
+  requestAnimationFrame(drawPetals);
+
+  // ── Animated Sakura Orb ────────────────────────────────────────────────
+  const oCanvas = document.getElementById('orb');
+  const oCtx = oCanvas.getContext('2d');
+  const ORB_PALETTES = {
+    idle:      { c1: [255, 183, 197], c2: [245, 201, 139], speed: 0.7, label: 'Standing by' },
+    listening: { c1: [125, 216, 247], c2: [255, 183, 197], speed: 1.4, label: 'Listening...' },
+    thinking:  { c1: [192, 158, 255], c2: [255, 150, 192], speed: 2.3, label: 'Thinking...' },
+    working:   { c1: [137, 223, 190], c2: [255, 196, 212], speed: 2.0, label: 'Working...' },
+    speaking:  { c1: [245, 201, 139], c2: [244, 114, 149], speed: 1.8, label: 'Speaking...' },
+    confirm:   { c1: [224, 90, 71],   c2: [245, 201, 139], speed: 1.6, label: 'Awaiting approval' },
+    error:     { c1: [255, 92, 108],  c2: [255, 160, 122], speed: 2.6, label: 'Error' },
+  };
+  let orbPhase = 0;
+
+  function setState(s, text) {
+    orbState = ORB_PALETTES[s] ? s : 'idle';
+    const meta = ORB_PALETTES[orbState];
+    document.getElementById('stateText').textContent = text || meta.label;
+    const dot = document.getElementById('stateDot');
+    dot.className = 'state-dot ' + orbState;
+    const live = document.getElementById('liveBar');
+    if (orbState === 'thinking' || orbState === 'working' || orbState === 'listening') {
+      live.classList.add('show');
+      document.getElementById('liveText').textContent = text || meta.label;
+    } else {
+      live.classList.remove('show');
+    }
+  }
+
+  function drawOrb() {
+    const W = oCanvas.width, H = oCanvas.height, cx = W / 2, cy = H / 2;
+    const P = ORB_PALETTES[orbState] || ORB_PALETTES.idle;
+    orbPhase += 0.018 * P.speed;
+    oCtx.clearRect(0, 0, W, H);
+
+    const pulse = 1 + Math.sin(orbPhase * 1.4) * 0.045;
+    const R = 92 * pulse;
+    const rgb1 = P.c1.join(','), rgb2 = P.c2.join(',');
+
+    // Outer glow
+    const halo = oCtx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.65);
+    halo.addColorStop(0, `rgba(${rgb1}, 0.42)`);
+    halo.addColorStop(0.55, `rgba(${rgb2}, 0.14)`);
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    oCtx.fillStyle = halo;
+    oCtx.fillRect(0, 0, W, H);
+
+    // Hamon ripple rings
+    for (let i = 0; i < 3; i++) {
+      const rp = ((orbPhase * 0.25 + i / 3) % 1);
+      oCtx.strokeStyle = `rgba(${rgb1}, ${(1 - rp) * 0.38})`;
+      oCtx.lineWidth = 2;
+      oCtx.beginPath();
+      oCtx.arc(cx, cy, R * (0.85 + rp * 0.7), 0, Math.PI * 2);
+      oCtx.stroke();
+    }
+
+    // Five-petal sakura geometric silhouette rotating softly inside orb
+    oCtx.save();
+    oCtx.translate(cx, cy);
+    oCtx.rotate(orbPhase * 0.18);
+    for (let i = 0; i < 5; i++) {
+      oCtx.save();
+      oCtx.rotate((i * Math.PI * 2) / 5);
+      const pg = oCtx.createLinearGradient(0, -R * 0.9, 0, 0);
+      pg.addColorStop(0, `rgba(${rgb1}, 0.52)`);
+      pg.addColorStop(1, `rgba(${rgb2}, 0.14)`);
+      oCtx.fillStyle = pg;
+      oCtx.beginPath();
+      oCtx.moveTo(0, 0);
+      oCtx.bezierCurveTo(-R * 0.44, -R * 0.35, -R * 0.36, -R * 0.95, 0, -R * 0.86);
+      oCtx.bezierCurveTo(R * 0.36, -R * 0.95, R * 0.44, -R * 0.35, 0, 0);
+      oCtx.fill();
+      oCtx.restore();
+    }
+    oCtx.restore();
+
+    // Glowing core
+    const core = oCtx.createRadialGradient(cx, cy, 2, cx, cy, R * 0.52);
+    core.addColorStop(0, 'rgba(255, 252, 253, 0.96)');
+    core.addColorStop(0.45, `rgba(${rgb1}, 0.82)`);
+    core.addColorStop(1, `rgba(${rgb2}, 0.0)`);
+    oCtx.fillStyle = core;
+    oCtx.beginPath();
+    oCtx.arc(cx, cy, R * 0.52, 0, Math.PI * 2);
+    oCtx.fill();
+
+    // Crisp rim
+    oCtx.strokeStyle = `rgba(${rgb1}, 0.55)`;
+    oCtx.lineWidth = 2;
+    oCtx.beginPath();
+    oCtx.arc(cx, cy, R * 0.96, 0, Math.PI * 2);
+    oCtx.stroke();
+
+    requestAnimationFrame(drawOrb);
+  }
+  requestAnimationFrame(drawOrb);
+
+  // ── UI Helpers ─────────────────────────────────────────────────────────
+  const messagesEl = document.getElementById('messages');
+  const welcomeCard = document.getElementById('welcomeCard');
+  const inputEl = document.getElementById('input');
+  let activeTrace = [];
+
+  function scrollBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function appendMessage(role, text, opts = {}) {
+    if (welcomeCard) welcomeCard.style.display = 'none';
+    const row = document.createElement('div');
+    row.className = 'msg-row ' + role;
+
+    if (role === 'bot' && opts.traces && opts.traces.length) {
+      const traceWrap = document.createElement('div');
+      traceWrap.className = 'tool-trace';
+      for (const tr of opts.traces) {
+        const chip = document.createElement('span');
+        chip.className = 'tool-chip' + (tr.success === false ? ' fail' : '');
+        chip.textContent = (tr.success === false ? '✕ ' : '✦ ') + tr.tool;
+        traceWrap.appendChild(chip);
+      }
+      row.appendChild(traceWrap);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    row.appendChild(bubble);
+
+    if (opts.pending) {
+      const card = document.createElement('div');
+      card.className = 'confirm-card';
+      const title = document.createElement('div');
+      title.className = 'confirm-title';
+      title.textContent = `Confirm action: ${opts.pending.tool_name.replace(/_/g, ' ')}`;
+      const actions = document.createElement('div');
+      actions.className = 'confirm-actions';
+      const yes = document.createElement('button');
+      yes.className = 'btn-danger';
+      yes.textContent = 'Approve';
+      yes.onclick = () => { sendConfirm(true); card.remove(); };
+      const no = document.createElement('button');
+      no.className = 'btn-ghost';
+      no.textContent = 'Cancel';
+      no.onclick = () => { sendConfirm(false); card.remove(); };
+      actions.append(yes, no);
+      card.append(title, actions);
+      row.appendChild(card);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    meta.textContent = role === 'user' ? `You · ${now}` : `Laya · ${now}` + (opts.latency ? ` · ${(opts.latency / 1000).toFixed(2)}s` : '');
+    row.appendChild(meta);
+
+    messagesEl.appendChild(row);
+    scrollBottom();
+  }
+
+  async function speakIfEnabled(text) {
+    if (!ttsEnabled || !text) return;
+    try {
+      setState('speaking', 'Speaking...');
+      const resp = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audio.onended = () => { URL.revokeObjectURL(url); setState('idle'); };
+        audio.onerror = () => setState('idle');
+        await audio.play();
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }
+
+  // ── WebSocket Connection ───────────────────────────────────────────────
+  let ws = null;
+  let wsReady = false;
+  const connBadge = document.getElementById('connBadge');
+
+  function connectWS() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => {
+      wsReady = true;
+      connBadge.textContent = '● Connected';
+      connBadge.classList.remove('offline');
+    };
+    ws.onclose = () => {
+      wsReady = false;
+      connBadge.textContent = '○ Reconnecting';
+      connBadge.classList.add('offline');
+      setTimeout(connectWS, 2000);
+    };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'state') {
+        setState(msg.state);
+      } else if (msg.type === 'tool_start') {
+        setState('working', `Running ${msg.tool}...`);
+      } else if (msg.type === 'tool_result') {
+        activeTrace.push({ tool: msg.tool, success: msg.success });
+      } else if (msg.type === 'confirm_required') {
+        setState('confirm', 'Awaiting approval');
+      } else if (msg.type === 'reply') {
+        appendMessage('bot', msg.text, {
+          traces: activeTrace.slice(),
+          latency: msg.latency_ms,
+          pending: msg.pending_confirmation,
+        });
+        activeTrace = [];
+        speakIfEnabled(msg.text);
+      } else if (msg.type === 'status') {
+        renderStatus(msg.data);
+      }
+    };
+  }
+  connectWS();
+
+  function renderStatus(s) {
+    if (!s) return;
+    document.getElementById('cpuVal').textContent = `${s.cpu_percent ?? '--'}%`;
+    document.getElementById('cpuBar').style.width = `${Math.min(100, s.cpu_percent || 0)}%`;
+    document.getElementById('ramVal').textContent = `${s.ram_used_gb ?? '--'} / ${s.ram_total_gb ?? '--'} GB`;
+    document.getElementById('ramBar').style.width = `${Math.min(100, s.ram_percent || 0)}%`;
+    document.getElementById('llmVal').textContent = s.ollama_available
+      ? s.ollama_model
+      : (s.gemini_available ? 'Gemini Cloud' : 'Fast-Path Only');
+    document.getElementById('toolCount').textContent = s.tool_count ?? '--';
+
+    // Render timers
+    const tEl = document.getElementById('timersList');
+    if (s.timers && s.timers.length) {
+      tEl.innerHTML = '';
+      tEl.className = '';
+      for (const t of s.timers) {
+        const div = document.createElement('div');
+        div.className = 'kv-item';
+        const k = document.createElement('span');
+        k.className = 'kv-key';
+        k.textContent = t.label || t.task || t.type || 'Timer';
+        const v = document.createElement('span');
+        v.className = 'kv-val';
+        v.textContent = t.fire_at || t.remaining || 'active';
+        div.append(k, v);
+        tEl.appendChild(div);
+      }
+    } else {
+      tEl.className = 'empty';
+      tEl.textContent = 'No active timers right now.';
+    }
+
+    // Render memory facts
+    const fEl = document.getElementById('factsList');
+    if (s.facts && s.facts.length) {
+      fEl.innerHTML = '';
+      fEl.className = '';
+      for (const f of s.facts) {
+        const div = document.createElement('div');
+        div.className = 'kv-item';
+        const k = document.createElement('span');
+        k.className = 'kv-key';
+        k.textContent = f.key || 'fact';
+        const v = document.createElement('span');
+        v.className = 'kv-val';
+        v.textContent = f.value || '';
+        div.append(k, v);
+        fEl.appendChild(div);
+      }
+    } else {
+      fEl.className = 'empty';
+      fEl.textContent = 'No facts saved yet. Try "Remember that my name is ...".';
+    }
+  }
+
+  async function refreshStatus() {
+    try {
+      const r = await fetch('/api/status');
+      if (r.ok) renderStatus(await r.json());
+    } catch {}
+  }
+  setInterval(() => {
+    if (wsReady) ws.send(JSON.stringify({ type: 'ping' }));
+  }, 8000);
+
+  async function sendMessage(rawText) {
+    const text = (rawText ?? inputEl.value).trim();
+    if (!text) return;
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+    activeTrace = [];
+    appendMessage('user', text);
+    setState('thinking', 'Thinking...');
+
+    if (wsReady) {
+      ws.send(JSON.stringify({ type: 'chat', message: text }));
+    } else {
+      try {
+        const r = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }),
+        });
+        const data = await r.json();
+        appendMessage('bot', data.reply || 'Done.', { pending: data.pending_confirmation });
+        setState('idle');
+        refreshStatus();
+      } catch (e) {
+        appendMessage('bot', 'Could not reach Laya server.');
+        setState('error');
+      }
+    }
+  }
+
+  async function sendConfirm(approved) {
+    activeTrace = [];
+    if (wsReady) {
+      ws.send(JSON.stringify({ type: 'confirm', approved }));
+    } else {
+      const r = await fetch('/api/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approved }),
+      });
+      const data = await r.json();
+      appendMessage('bot', data.reply || 'Done.');
+      setState('idle');
+    }
+  }
+
+  document.getElementById('sendBtn').addEventListener('click', () => sendMessage());
+  document.getElementById('refreshBtn').addEventListener('click', refreshStatus);
+  document.getElementById('clearChatBtn').addEventListener('click', async () => {
+    await fetch('/api/reset', { method: 'POST' });
+    messagesEl.querySelectorAll('.msg-row').forEach(el => el.remove());
+    if (welcomeCard) welcomeCard.style.display = 'block';
+    setState('idle');
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(110, inputEl.scrollHeight) + 'px';
+  });
+
+  document.querySelectorAll('[data-prompt]').forEach(btn => {
+    btn.addEventListener('click', () => sendMessage(btn.dataset.prompt));
+  });
+
+  // ── Browser Voice Input (Web Speech API) ───────────────────────────────
+  const micBtn = document.getElementById('micBtn');
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recog = null, listening = false;
+  if (SR) {
+    recog = new SR();
+    recog.lang = 'en-US';
+    recog.interimResults = false;
+    recog.onstart = () => { listening = true; micBtn.classList.add('mic-on'); setState('listening'); };
+    recog.onend = () => { listening = false; micBtn.classList.remove('mic-on'); if (orbState === 'listening') setState('idle'); };
+    recog.onerror = () => { listening = false; micBtn.classList.remove('mic-on'); setState('idle'); };
+    recog.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      if (transcript) sendMessage(transcript);
+    };
+  }
+  function toggleMic() {
+    if (!recog) {
+      appendMessage('bot', 'Browser speech recognition is unavailable here. Use text input or run Laya with --voice for local Whisper PTT.');
+      return;
+    }
+    if (listening) recog.stop(); else recog.start();
+  }
+  micBtn.addEventListener('click', toggleMic);
+  oCanvas.addEventListener('click', toggleMic);
+
+  // ── Right Panel Tabs & Tools Catalog ───────────────────────────────────
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.tab-body').forEach(p => p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab));
+      if (btn.dataset.tab === 'tools') loadTools();
+    });
+  });
+
+  let allTools = [];
+  async function loadTools() {
+    if (!allTools.length) {
+      const r = await fetch('/api/tools');
+      if (r.ok) allTools = (await r.json()).tools || [];
+    }
+    renderTools(document.getElementById('toolFilter').value.trim().toLowerCase());
+  }
+  function renderTools(filter = '') {
+    const wrap = document.getElementById('toolsList');
+    wrap.innerHTML = '';
+    for (const t of allTools) {
+      if (filter && !t.name.toLowerCase().includes(filter) && !t.description.toLowerCase().includes(filter) && !t.category.toLowerCase().includes(filter)) continue;
+      const item = document.createElement('div');
+      item.className = 'tool-item';
+      const head = document.createElement('div');
+      head.className = 'tool-head';
+      const name = document.createElement('span');
+      name.className = 'tool-name';
+      name.textContent = t.name;
+      const badge = document.createElement('span');
+      badge.className = 'perm-badge ' + (t.permission || 'safe');
+      badge.textContent = t.permission || 'safe';
+      head.append(name, badge);
+      const desc = document.createElement('div');
+      desc.className = 'tool-desc';
+      desc.textContent = t.description;
+      item.append(head, desc);
+      wrap.appendChild(item);
+    }
+  }
+  document.getElementById('toolFilter').addEventListener('input', (e) => renderTools(e.target.value.trim().toLowerCase()));
+
+  // ── Lab PDF Studio ─────────────────────────────────────────────────────
+  const expRowsEl = document.getElementById('expRows');
+  function addExpRow(exp = '', name = '', url = '', date = '') {
+    const idx = expRowsEl.children.length + 1;
+    const row = document.createElement('div');
+    row.className = 'exp-row';
+    row.innerHTML = `
+      <div class="exp-grid">
+        <input class="e-no" placeholder="01" value="${exp || String(idx).padStart(2, '0')}" />
+        <input class="e-date" placeholder="Date (optional)" value="${date}" />
+        <button class="mini-del" title="Remove">×</button>
+      </div>
+      <div class="field"><input class="e-name" placeholder="Experiment title" value="${name}" /></div>
+      <div class="field" style="margin:0"><input class="e-url" placeholder="https://github.com/your-user/repo" value="${url}" /></div>
+    `;
+    row.querySelector('.mini-del').onclick = () => row.remove();
+    expRowsEl.appendChild(row);
+  }
+  addExpRow('01', 'DS Module 01 - Sample', '');
+  document.getElementById('addExpBtn').addEventListener('click', () => addExpRow());
+
+  document.getElementById('genPdfBtn').addEventListener('click', async () => {
+    const status = document.getElementById('pdfStatus');
+    const experiments = [...expRowsEl.querySelectorAll('.exp-row')].map(r => ({
+      exp: r.querySelector('.e-no').value.trim(),
+      date: r.querySelector('.e-date').value.trim(),
+      name: r.querySelector('.e-name').value.trim(),
+      url: r.querySelector('.e-url').value.trim(),
+    })).filter(x => x.name);
+
+    if (!experiments.length) {
+      status.style.display = 'block';
+      status.textContent = 'Add at least one experiment with a title.';
+      return;
+    }
+
+    const r = await fetch('/api/lab-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: document.getElementById('pdfTitle').value.trim() || 'Lab Experiments',
+        student_name: document.getElementById('pdfName').value.trim(),
+        register_number: document.getElementById('pdfReg').value.trim(),
+        experiments,
+      }),
+    });
+    const data = await r.json();
+    status.style.display = 'block';
+    if (r.ok && data.ok) {
+      status.innerHTML = `Created <strong>${data.filename}</strong> (${data.experiment_count} rows). <a href="${data.download_url}" target="_blank">Download PDF ↗</a>`;
+    } else {
+      status.textContent = 'Error: ' + (data.detail || 'Could not generate PDF');
+    }
+  });
+
+  // Initial load
+  refreshStatus();
+})();
+</script>
+</body>
+</html>
