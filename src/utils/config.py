@@ -30,7 +30,7 @@ _DEFAULTS: dict[str, Any] = {
         "provider": "auto",  # auto | ollama | llamacpp | gemini
         "api_key": "",
         "ollama_url": "http://localhost:11434",
-        "ollama_model": "qwen3:4b",
+        "ollama_model": "huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M",
         "llamacpp_url": "http://127.0.0.1:8080",
         "llamacpp_model": "",
         "temperature": 0.7,
@@ -90,7 +90,7 @@ class LLMConfig:
     provider: str = "auto"
     api_key: str = ""
     ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen3:4b"
+    ollama_model: str = "huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M"
     llamacpp_url: str = "http://127.0.0.1:8080"
     llamacpp_model: str = ""
     temperature: float = 0.7

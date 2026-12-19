@@ -1008,9 +1008,11 @@
         <h4>⚡ RTX 5060 (8 GB) Model Recipes</h4>
         <div class="empty"><strong>Max Brain (MoE Expert Offload):</strong> ~15 GB disk, uses ~14–16 GB RAM</div>
         <div class="code-box">llama-server -m Huihui-Qwen3-30B-A3B-abliterated.Q3_K_M.gguf -ngl 99 --n-cpu-moe 34 -fa 1 -c 8192 -ub 1024 -b 1024 --host 127.0.0.1 --port 8080</div>
-        <div class="empty"><strong>Fast Agent Loop (4B, already installed):</strong> <code>qwen3:4b</code> (~2.5 GB VRAM)</div>
-        <div class="empty" style="margin-top:6px"><strong>Balanced (9B) or MoE via Ollama:</strong></div>
-        <div class="code-box">ollama pull hf.co/mradermacher/Huihui-Qwen3-30B-A3B-abliterated-GGUF:Q3_K_M</div>
+        <div class="empty"><strong>Default (4B Instruct Abliterated, ~2.5 GB VRAM):</strong></div>
+        <div class="code-box">ollama pull huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M</div>
+        <div class="empty"><strong>Bigger 9B / 30B-A3B MoE (optional):</strong></div>
+        <div class="code-box">ollama pull huihui_ai/qwen3.5-abliterated:9b-q4_K
+ollama pull huihui_ai/qwen3-abliterated:30b-a3b-instruct-2507-q3_K_M</div>
         <div class="empty">Start <code>llama-server</code> and hit <strong>↻ Probe</strong> — in <code>Auto</code> mode Laya switches to it immediately.</div>
       </div>
     </div>

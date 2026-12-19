@@ -212,7 +212,7 @@ class System2:
         self,
         api_key: str = "",
         ollama_url: str = "http://localhost:11434",
-        ollama_model: str = "qwen3:4b",
+        ollama_model: str = "huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M",
         llamacpp_url: str = "http://127.0.0.1:8080",
         llamacpp_model: str = "",
         provider: str = "auto",
@@ -678,6 +678,7 @@ class System2:
             "options": {
                 "temperature": temp,
                 "top_p": self.top_p,
+                "num_ctx": 8192,
             },
         }
         if use_tools:
